@@ -1,0 +1,16 @@
+{
+	"name": "seocart-gateway-for-authorize-net-browser",
+	"private": true,
+	"description": "Turns Authorize.Net's published test card into a one-time payment token with Accept.js in a browser, for the conformance suite's recording and the Authorize.Net sandbox workflow's live tests.",
+	"license": "GPL-3.0-or-later",
+	"type": "module",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"test": "node --test"
+	},
+	"dependencies": {
+		"playwright": "1.63.0"
+	}
+}

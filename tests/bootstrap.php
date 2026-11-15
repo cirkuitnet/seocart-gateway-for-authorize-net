@@ -24,3 +24,4 @@ require dirname( __DIR__, 2 ) . '/seocart/tests/bootstrap-unit.php';
  */
 $seocart_gateway_for_authorize_net_loader = require dirname( __DIR__, 2 ) . '/seocart/vendor/autoload.php';
 $seocart_gateway_for_authorize_net_loader->addPsr4( 'SEOCart\GatewayForAuthorizeNet\\', dirname( __DIR__ ) . '/src/' );
+$seocart_gateway_for_authorize_net_loader->addPsr4( 'SEOCart\GatewayForAuthorizeNet\Tests\\', __DIR__ . '/' );

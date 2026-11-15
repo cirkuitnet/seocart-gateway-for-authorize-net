@@ -161,7 +161,7 @@ final class AuthorizeNetCodes {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @var array<string, string>
+	 * @var array<int, string> By reason code, which PHP keeps as an integer key.
 	 */
 	public const DECLINES = array(
 		// The issuer: declined, referral, pick up the card.
@@ -452,7 +452,7 @@ final class AuthorizeNetCodes {
 	 * @return string|null The word, such as `avs_mismatch`; null when the reason is not in DECLINES.
 	 */
 	public static function declineWord( ?string $reason ): ?string {
-		return null === $reason ? null : self::DECLINES[ $reason ] ?? null;
+		return null !== self::reasonCode( $reason ) ? self::DECLINES[ (int) $reason ] ?? null : null;
 	}
 
 	/**

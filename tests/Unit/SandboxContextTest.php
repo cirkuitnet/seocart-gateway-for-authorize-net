@@ -22,8 +22,9 @@ use SEOCart\GatewayForAuthorizeNet\Tests\Support\Live\SandboxContext;
  * mode alone, and sends to the sandbox's host alone: a request for the live host is refused before
  * anything is sent.
  *
- * Planted violation, shown red and removed: the host check removed from the client fails
- * test_the_client_sends_to_the_sandbox_alone (the live address is then called).
+ * Planted violation, shown red and removed: the address check removed from the client, the host's
+ * id still checked, fails test_the_client_sends_to_the_sandbox_alone; the address that request names
+ * is of no real host (`.invalid`), so the plant calls nothing.
  *
  * @since 0.2.0
  */
@@ -89,7 +90,7 @@ final class SandboxContextTest extends TestCase {
 		foreach (
 			array(
 				new OutboundRequest( 'authorize-net-api-live', 'POST', 'https://api.authorize.net/xml/v1/request.api', array(), '{}' ),
-				new OutboundRequest( 'authorize-net-api-sandbox', 'POST', 'https://api.authorize.net/xml/v1/request.api', array(), '{}' ),
+				new OutboundRequest( 'authorize-net-api-sandbox', 'POST', 'https://api.authorize.net.invalid/xml/v1/request.api', array(), '{}' ),
 				new OutboundRequest( 'authorize-net-api-live', 'POST', 'https://apitest.authorize.net/xml/v1/request.api', array(), '{}' ),
 			) as $request
 		) {

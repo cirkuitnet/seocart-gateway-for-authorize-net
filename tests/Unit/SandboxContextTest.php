@@ -65,7 +65,12 @@ final class SandboxContextTest extends TestCase {
 	 * @since 0.2.0
 	 */
 	public function test_live_mode_has_no_settings(): void {
-		$context = new SandboxContext( array( 'api_login_id' => 'UnitTestLogin', 'transaction_key' => 'UnitTestKey00000' ) );
+		$context = new SandboxContext(
+			array(
+				'api_login_id'    => 'UnitTestLogin',
+				'transaction_key' => 'UnitTestKey00000',
+			)
+		);
 
 		$this->assertSame( 'UnitTestLogin', $context->settings( Mode::Test )->value( 'api_login_id' ) );
 		$this->assertNull( $context->settings( Mode::Live )->value( 'api_login_id' ) );

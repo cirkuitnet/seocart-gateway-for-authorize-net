@@ -210,6 +210,8 @@ function probe_listing( AuthorizeNetTestApi $api, array $made, array $invoice ):
  * @param string              $token   The payment token.
  * @param BillingContact      $contact The billing contact.
  * @return array{ApiAnswer, PaymentRequest} The answer, and the request.
+ *
+ * @throws \RuntimeException When the token does not read as one the gateway accepts.
  */
 function probe_authorize( AuthorizeNetTestApi $api, string $uuid, Money $amount, string $token, BillingContact $contact ): array {
 	$request = new PaymentRequest( $uuid, $amount, $token, Mode::Test, probe_uuid(), 'probe' . substr( $uuid, 0, 4 ), null, $contact );
@@ -273,10 +275,10 @@ if ( null === $first ) {
 }
 
 // a, b, c: the first authorization, and the list at once (e).
-$uuidA                       = probe_uuid();
-list( $answerA, $requestA )  = probe_authorize( $api, $uuidA, Money::of( 2000, $usd ), 'accept:' . $first, $contact );
-$idA                         = $answerA->transId();
-$orderA                      = References::paymentOrder( $requestA );
+$uuidA                      = probe_uuid();
+list( $answerA, $requestA ) = probe_authorize( $api, $uuidA, Money::of( 2000, $usd ), 'accept:' . $first, $contact );
+$idA                        = $answerA->transId();
+$orderA                     = References::paymentOrder( $requestA );
 probe_say( 'authorize A 20.00', probe_transaction( $api, $answerA, $uuidA ) );
 
 if ( null === $idA ) {
@@ -289,8 +291,8 @@ probe_note( $runList, $idA, $uuidA );
 probe_listing( $api, array( 'A' => $idA ), array( 'A' => $orderA['invoiceNumber'] ) );
 
 // f: the token already spent, for another intent.
-$uuidA2                  = probe_uuid();
-list( $answerA2 )        = probe_authorize( $api, $uuidA2, Money::of( 2000, $usd ), 'accept:' . $first, $contact );
+$uuidA2           = probe_uuid();
+list( $answerA2 ) = probe_authorize( $api, $uuidA2, Money::of( 2000, $usd ), 'accept:' . $first, $contact );
 probe_say( 'authorize A2, the token again', probe_transaction( $api, $answerA2, $uuidA2 ) );
 
 if ( null !== $answerA2->transId() && '1' === $answerA2->responseCode() ) {
@@ -312,9 +314,9 @@ probe_say( 'read A', probe_details( $api->details( $idA ), '19.99', $orderA['des
 $second = probe_token( $settings, $origin, 'N2' );
 
 if ( null !== $second ) {
-	$uuidB                     = probe_uuid();
+	$uuidB                      = probe_uuid();
 	list( $answerB, $requestB ) = probe_authorize( $api, $uuidB, Money::of( 2000, $usd ), 'accept:' . $second, $contact );
-	$orderB                    = References::paymentOrder( $requestB );
+	$orderB                     = References::paymentOrder( $requestB );
 	probe_say( 'authorize B 20.00', probe_transaction( $api, $answerB, $uuidB ) );
 
 	if ( null !== $answerB->transId() ) {

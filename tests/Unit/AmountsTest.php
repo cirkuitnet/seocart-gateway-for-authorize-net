@@ -52,7 +52,14 @@ final class AmountsTest extends TestCase {
 	public function test_an_answered_amount_is_read_by_its_digits(): void {
 		$usd = Currency::of( 'USD' );
 
-		foreach ( array( '20.00' => 2000, '20.0' => 2000, '20' => 2000, '0.29' => 29, '19.99' => 1999, '0' => 0 ) as $text => $minor ) {
+		foreach ( array(
+			'20.00' => 2000,
+			'20.0'  => 2000,
+			'20'    => 2000,
+			'0.29'  => 29,
+			'19.99' => 1999,
+			'0'     => 0,
+		) as $text => $minor ) {
 			$this->assertTrue( Money::of( $minor, $usd )->equals( Amounts::money( (string) $text, $usd ) ), (string) $text );
 		}
 

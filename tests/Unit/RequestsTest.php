@@ -60,7 +60,15 @@ final class RequestsTest extends TestCase {
 		$this->assertSame( 'authOnlyTransaction', $fields['transactionType'] );
 		$this->assertSame( '20.00', $fields['amount'] );
 		$this->assertSame( 'USD', $fields['currencyCode'] );
-		$this->assertSame( array( 'opaqueData' => array( 'dataDescriptor' => 'COMMON.ACCEPT.INAPP.PAYMENT', 'dataValue' => self::value() ) ), $fields['payment'] );
+		$this->assertSame(
+			array(
+				'opaqueData' => array(
+					'dataDescriptor' => 'COMMON.ACCEPT.INAPP.PAYMENT',
+					'dataValue'      => self::value(),
+				),
+			),
+			$fields['payment']
+		);
 		$this->assertSame( array( 'invoiceNumber', 'description' ), array_keys( $fields['order'] ) );
 		$this->assertSame(
 			array(
@@ -90,7 +98,17 @@ final class RequestsTest extends TestCase {
 			),
 			$fields['transactionSettings']
 		);
-		$this->assertSame( array( 'userField' => array( array( 'name' => 'seocart_key', 'value' => self::INTENT ) ) ), $fields['userFields'] );
+		$this->assertSame(
+			array(
+				'userField' => array(
+					array(
+						'name'  => 'seocart_key',
+						'value' => self::INTENT,
+					),
+				),
+			),
+			$fields['userFields']
+		);
 	}
 
 	/**
@@ -133,7 +151,14 @@ final class RequestsTest extends TestCase {
 				'transactionType' => 'priorAuthCaptureTransaction',
 				'amount'          => '19.99',
 				'refTransId'      => '120012345678',
-				'userFields'      => array( 'userField' => array( array( 'name' => 'seocart_key', 'value' => self::INTENT . ':capture' ) ) ),
+				'userFields'      => array(
+					'userField' => array(
+						array(
+							'name'  => 'seocart_key',
+							'value' => self::INTENT . ':capture',
+						),
+					),
+				),
 			),
 			$capture
 		);
@@ -141,15 +166,40 @@ final class RequestsTest extends TestCase {
 			array(
 				'transactionType' => 'voidTransaction',
 				'refTransId'      => '120012345678',
-				'userFields'      => array( 'userField' => array( array( 'name' => 'seocart_key', 'value' => self::INTENT . ':void' ) ) ),
+				'userFields'      => array(
+					'userField' => array(
+						array(
+							'name'  => 'seocart_key',
+							'value' => self::INTENT . ':void',
+						),
+					),
+				),
 			),
 			$void
 		);
 		$this->assertSame( array( 'transactionType', 'amount', 'payment', 'refTransId', 'order', 'transactionSettings', 'userFields' ), array_keys( $refund ) );
-		$this->assertSame( array( 'creditCard' => array( 'cardNumber' => 'XXXX1111', 'expirationDate' => 'XXXX' ) ), $refund['payment'] );
+		$this->assertSame(
+			array(
+				'creditCard' => array(
+					'cardNumber'     => 'XXXX1111',
+					'expirationDate' => 'XXXX',
+				),
+			),
+			$refund['payment']
+		);
 		$this->assertSame( '000001-r0199c0de', $refund['order']['invoiceNumber'] );
 		$this->assertSame( 'Refund 0199c0de-0000-7000-8000-00000000b001 of ' . self::INTENT, $refund['order']['description'] );
-		$this->assertSame( array( 'setting' => array( array( 'settingName' => 'duplicateWindow', 'settingValue' => '28800' ) ) ), $refund['transactionSettings'] );
+		$this->assertSame(
+			array(
+				'setting' => array(
+					array(
+						'settingName'  => 'duplicateWindow',
+						'settingValue' => '28800',
+					),
+				),
+			),
+			$refund['transactionSettings']
+		);
 	}
 
 	/**

@@ -70,7 +70,15 @@ final class AuthorizeNetApiTest extends GatewayTestCase {
 		$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', Requests::details( '120012345678' ) ) );
 
 		$this->assertCount( 1, $this->context->anet->requests );
-		$this->assertSame( array( 'operation' => 'query', 'request' => 'getTransactionDetailsRequest', 'mode' => 'test', 'failure' => 'timeout' ), $this->context->log->contextOf( 'authorize_net.unavailable' ) );
+		$this->assertSame(
+			array(
+				'operation' => 'query',
+				'request'   => 'getTransactionDetailsRequest',
+				'mode'      => 'test',
+				'failure'   => 'timeout',
+			),
+			$this->context->log->contextOf( 'authorize_net.unavailable' )
+		);
 	}
 
 	/**

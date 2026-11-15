@@ -76,7 +76,15 @@ final class AcceptTokens {
 	 */
 	private static function run( #[\SensitiveParameter] string $input ): string {
 		$pipes   = array();
-		$process = proc_open( array( 'node', dirname( __DIR__ ) . '/browser/tokenize-card.mjs' ), array( 0 => array( 'pipe', 'r' ), 1 => array( 'pipe', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) ), $pipes );
+		$process = proc_open(
+			array( 'node', dirname( __DIR__ ) . '/browser/tokenize-card.mjs' ),
+			array(
+				0 => array( 'pipe', 'r' ),
+				1 => array( 'pipe', 'w' ),
+				2 => array( 'file', '/dev/null', 'w' ),
+			),
+			$pipes
+		);
 
 		if ( ! is_resource( $process ) ) {
 			throw new \RuntimeException( 'Accept.js made no token: node could not be started.' );

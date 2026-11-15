@@ -280,7 +280,7 @@ final class Gateway implements PaymentGateway {
 	 *
 	 * @since 0.1.0
 	 *
-	 * @throws \LogicException Not built yet.
+	 * @throws \LogicException Always, until the operation is built.
 	 *
 	 * @param PaymentRequest $request The intent and the customer's payment token.
 	 * @return GatewayResult Never returned.
@@ -288,7 +288,7 @@ final class Gateway implements PaymentGateway {
 	public function authorize( PaymentRequest $request ): GatewayResult {
 		unset( $request );
 
-		throw new \LogicException( 'Not built yet.' );
+		return $this->notBuilt( 'authorize' );
 	}
 
 	/**
@@ -296,7 +296,7 @@ final class Gateway implements PaymentGateway {
 	 *
 	 * @since 0.1.0
 	 *
-	 * @throws \LogicException Not built yet.
+	 * @throws \LogicException Always, until the operation is built.
 	 *
 	 * @param CaptureRequest $request The intent and the amount.
 	 * @return GatewayResult Never returned.
@@ -304,7 +304,7 @@ final class Gateway implements PaymentGateway {
 	public function capture( CaptureRequest $request ): GatewayResult {
 		unset( $request );
 
-		throw new \LogicException( 'Not built yet.' );
+		return $this->notBuilt( 'capture' );
 	}
 
 	/**
@@ -312,7 +312,7 @@ final class Gateway implements PaymentGateway {
 	 *
 	 * @since 0.1.0
 	 *
-	 * @throws \LogicException Not built yet.
+	 * @throws \LogicException Always, until the operation is built.
 	 *
 	 * @param VoidRequest $request The intent and why it is voided.
 	 * @return GatewayResult Never returned.
@@ -320,7 +320,7 @@ final class Gateway implements PaymentGateway {
 	public function void( VoidRequest $request ): GatewayResult {
 		unset( $request );
 
-		throw new \LogicException( 'Not built yet.' );
+		return $this->notBuilt( 'void' );
 	}
 
 	/**
@@ -328,7 +328,7 @@ final class Gateway implements PaymentGateway {
 	 *
 	 * @since 0.1.0
 	 *
-	 * @throws \LogicException Not built yet.
+	 * @throws \LogicException Always, until the operation is built.
 	 *
 	 * @param GatewayRefund $request The refund.
 	 * @return GatewayResult Never returned.
@@ -336,7 +336,7 @@ final class Gateway implements PaymentGateway {
 	public function refund( GatewayRefund $request ): GatewayResult {
 		unset( $request );
 
-		throw new \LogicException( 'Not built yet.' );
+		return $this->notBuilt( 'refund' );
 	}
 
 	/**
@@ -344,7 +344,7 @@ final class Gateway implements PaymentGateway {
 	 *
 	 * @since 0.1.0
 	 *
-	 * @throws \LogicException Not built yet.
+	 * @throws \LogicException Always, until the operation is built.
 	 *
 	 * @param GatewayRefund $request The refund.
 	 * @return GatewayResult|null Never returned.
@@ -352,7 +352,7 @@ final class Gateway implements PaymentGateway {
 	public function queryRefund( GatewayRefund $request ): ?GatewayResult {
 		unset( $request );
 
-		throw new \LogicException( 'Not built yet.' );
+		return $this->notBuilt( 'queryRefund' );
 	}
 
 	/**
@@ -360,7 +360,7 @@ final class Gateway implements PaymentGateway {
 	 *
 	 * @since 0.1.0
 	 *
-	 * @throws \LogicException Not built yet.
+	 * @throws \LogicException Always, until the operation is built.
 	 *
 	 * @param PaymentQuery $query The intent.
 	 * @return GatewayResult|null Never returned.
@@ -368,7 +368,7 @@ final class Gateway implements PaymentGateway {
 	public function query( PaymentQuery $query ): ?GatewayResult {
 		unset( $query );
 
-		throw new \LogicException( 'Not built yet.' );
+		return $this->notBuilt( 'query' );
 	}
 
 	/**
@@ -382,6 +382,24 @@ final class Gateway implements PaymentGateway {
 	 */
 	public function readWebhook( WebhookEnvelope $envelope ): WebhookReading {
 		return ( new WebhookReader( $this->context ) )->read( $envelope );
+	}
+
+	/**
+	 * Refuses an operation the adapter has not built yet, and says so in SEOCart's log.
+	 *
+	 * @since 0.1.0
+	 *
+	 * @throws \LogicException Always.
+	 *
+	 * @param string $operation The operation's method.
+	 * @return never
+	 */
+	private function notBuilt( string $operation ): never {
+		$message = sprintf( 'The Authorize.Net adapter has not built %s() yet.', $operation );
+
+		$this->context->logger()->error( 'adapter.not_built', $message );
+
+		throw new \LogicException( $message );
 	}
 
 	/**

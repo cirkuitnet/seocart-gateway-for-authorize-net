@@ -1,0 +1,15 @@
+{
+	"name": "cirkuitnet/seocart-gateway-for-authorize-net",
+	"description": "SEOCart Gateway for Authorize.Net connects the SEOCart store plugin to Authorize.Net.",
+	"type": "wordpress-plugin",
+	"license": "GPL-3.0-or-later",
+	"homepage": "https://github.com/cirkuitnet/seocart-gateway-for-authorize-net",
+	"support": {
+		"issues": "https://github.com/cirkuitnet/seocart-gateway-for-authorize-net/issues",
+		"source": "https://github.com/cirkuitnet/seocart-gateway-for-authorize-net",
+		"security": "https://github.com/cirkuitnet/seocart-gateway-for-authorize-net/security/policy"
+	},
+	"require": {
+		"php": ">=8.3"
+	}
+}

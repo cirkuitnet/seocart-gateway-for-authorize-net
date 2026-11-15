@@ -372,19 +372,16 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
-	 * Reads a delivery Authorize.Net sent to SEOCart's webhook.
+	 * Reads a delivery Authorize.Net sent to SEOCart's webhook: verified first, then parsed.
 	 *
 	 * @since 0.1.0
-	 *
-	 * @throws \LogicException Not built yet.
+	 * @since 0.2.0 Reads it (WebhookReader).
 	 *
 	 * @param WebhookEnvelope $envelope The delivery.
-	 * @return WebhookReading Never returned.
+	 * @return WebhookReading What it says, or why it was rejected or ignored.
 	 */
 	public function readWebhook( WebhookEnvelope $envelope ): WebhookReading {
-		unset( $envelope );
-
-		throw new \LogicException( 'Not built yet.' );
+		return ( new WebhookReader( $this->context ) )->read( $envelope );
 	}
 
 	/**

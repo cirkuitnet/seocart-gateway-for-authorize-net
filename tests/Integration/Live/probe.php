@@ -266,6 +266,11 @@ set_exception_handler(
 	static function ( \Throwable $failed ) use ( $api, &$made ): void {
 		probe_say( 'stop', get_class( $failed ) . ': ' . $failed->getMessage() );
 
+		/**
+		 * The transactions the run made, by their name in the report.
+		 *
+		 * @var array<string, string> $made
+		 */
 		foreach ( $made as $name => $id ) {
 			try {
 				probe_say( "void {$name} (clean-up)", probe_transaction( $api, $api->void( $id, probe_uuid() . ':cleanup' ), '', $id ) );

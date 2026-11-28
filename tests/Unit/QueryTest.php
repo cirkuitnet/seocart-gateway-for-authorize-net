@@ -290,7 +290,7 @@ final class QueryTest extends GatewayTestCase {
 	 * @since 0.2.0
 	 *
 	 * @param int $page The page.
-	 * @return array<string, string> The entries, invoice number by id.
+	 * @return array<int|string, string> The entries, invoice number by id.
 	 */
 	private static function fullPage( int $page ): array {
 		$entries = array();

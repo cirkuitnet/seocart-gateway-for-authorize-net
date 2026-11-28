@@ -156,8 +156,8 @@ final class RunTransactions {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param array<string, string>       $runList      Each store uuid, by the transaction's id.
-	 * @param array<string, array<mixed>> $transactions Each transaction as read, by its id.
+	 * @param array<int|string, string>       $runList      Each store uuid, by the transaction's id, which PHP keeps as an integer key.
+	 * @param array<int|string, array<mixed>> $transactions Each transaction as read, by its id.
 	 * @return list<string> The transactions' ids.
 	 */
 	public static function toVoid( array $runList, array $transactions ): array {

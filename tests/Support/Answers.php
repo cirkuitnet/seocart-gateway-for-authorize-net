@@ -266,8 +266,8 @@ final class Answers {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param array<string, string> $entries The entries, invoice number by transaction id.
-	 * @param int|null              $total   Optional. The total Authorize.Net counts; null for the entries' count. Default null.
+	 * @param array<int|string, string> $entries The entries, invoice number by transaction id.
+	 * @param int|null                  $total   Optional. The total Authorize.Net counts; null for the entries' count. Default null.
 	 * @return string The body.
 	 */
 	public static function unsettled( array $entries, ?int $total = null ): string {

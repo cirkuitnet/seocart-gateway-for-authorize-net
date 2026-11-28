@@ -21,6 +21,7 @@ use SEOCart\GatewayForAuthorizeNet\Fields;
 use SEOCart\GatewayForAuthorizeNet\Gateway;
 use SEOCart\GatewayForAuthorizeNet\PaymentTokens;
 use SEOCart\GatewayForAuthorizeNet\RequestBodies;
+use SEOCart\GatewayForAuthorizeNet\Tests\Support\Live\RunTransactions;
 use SEOCart\Tests\Conformance\Payment\Live\LiveRun;
 
 require_once __DIR__ . '/LiveAuthorizeNetCase.php';
@@ -131,7 +132,7 @@ final class PaymentsTest extends LiveAuthorizeNetCase {
 	 * @since 0.2.0
 	 */
 	public function test_another_currency_is_refused(): void {
-		$euros = self::authorization( 2000, $this->freshToken(), 'live', 'EUR' );
+		$euros = self::authorization( 2000, $this->freshToken(), RunTransactions::LIVE, 'EUR' );
 		$sent  = count( $this->transport->exchanges() );
 
 		try {

@@ -167,11 +167,11 @@ abstract class LiveAuthorizeNetCase extends ConformanceHarness {
 	 *
 	 * @param int    $cents       The amount.
 	 * @param string $token       The payment token.
-	 * @param string $orderNumber Optional. The order's number. Default `live`.
+	 * @param string $orderNumber Optional. The order's number. Default RunTransactions::LIVE.
 	 * @param string $currency    Optional. The currency. Default USD.
 	 * @return PaymentRequest The request.
 	 */
-	protected static function authorization( int $cents, string $token, string $orderNumber = 'live', string $currency = 'USD' ): PaymentRequest {
+	protected static function authorization( int $cents, string $token, string $orderNumber = RunTransactions::LIVE, string $currency = 'USD' ): PaymentRequest {
 		return new PaymentRequest( self::uuid(), Money::of( $cents, Currency::of( $currency ) ), $token, Mode::Test, self::uuid(), $orderNumber );
 	}
 

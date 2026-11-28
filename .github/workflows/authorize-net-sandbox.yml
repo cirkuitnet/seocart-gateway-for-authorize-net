@@ -182,8 +182,9 @@ jobs:
               run: sh seocart/bin/ci/extension-live.sh conformance ext
 
             # Also what the suite made since the settings step and recorded on no run list, as a
-            # scenario that fails before its end writes no tape; never the payments the
-            # settled-refunds job leaves to settle.
+            # scenario that fails before its end writes no tape; never the payments the payments and
+            # settled-refunds jobs make under their own order numbers. The webhooks job's one
+            # placement is not told apart (tests/Support/Live/RunTransactions.php, swept()).
             - name: Void at Authorize.Net what the run left unsettled, and remove the settings file
               if: always()
               run: sh ext/bin/ci/authorize-net-sandbox.sh cleanup since-start

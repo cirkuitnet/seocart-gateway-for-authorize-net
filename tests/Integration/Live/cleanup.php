@@ -14,8 +14,9 @@
  * A recording's scenario that fails before its end writes no tape, so what it made is on no run
  * list. With --since, the run list also takes each transaction Authorize.Net lists as unsettled
  * that was submitted at that time or after and whose description the store wrote
- * (RunTransactions::storeUuid()), but never a payment the settled-refunds part leaves to settle,
- * or a refund of one (RunTransactions::swept()): for a sandbox account no one else uses at the time.
+ * (RunTransactions::storeUuid()), but never a payment another live part's job makes under its own
+ * order number, or a refund of one (RunTransactions::swept()): for a sandbox account no one else
+ * uses at the time.
  *
  * @package SEOCart\GatewayForAuthorizeNet
  * @since   0.2.0

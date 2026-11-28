@@ -23,7 +23,7 @@ use SEOCart\GatewayForAuthorizeNet\References;
  * the refund. The clean-up voids those still unsettled, captured ones and refunds included, so the
  * sandbox's unsettled list stays short for the next search, and touches nothing else. A clean-up
  * that sweeps Authorize.Net's unsettled list for what a job made since it began never takes a
- * payment the settled-refunds part leaves to settle for the next run, or a refund of one (swept()).
+ * payment another live part's job makes under its own order number, or a refund of one (swept()).
  *
  * SEOCart's live steps read createdBy() through tests/live.php outside WordPress, with no
  * autoloader, where the plugin's own classes, which refuse a direct load, cannot be loaded: so it
@@ -88,6 +88,24 @@ final class RunTransactions {
 	 * @var string
 	 */
 	public const PLANTED = 'settle-me';
+
+	/**
+	 * The order number of the payments the payments part makes through the gateway, not through the checkout: their invoice numbers begin with it and a hyphen.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const LIVE = 'live';
+
+	/**
+	 * The order numbers the live parts' jobs make payments under themselves, while the conformance job may run beside them: a sweep takes no transaction whose invoice number begins with one of them and a hyphen.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var list<string>
+	 */
+	private const NOT_SWEPT = array( self::LIVE, self::PLANTED );
 
 	/**
 	 * The transaction types that make a transaction: an authorization and a refund.
@@ -221,8 +239,17 @@ final class RunTransactions {
 	 *
 	 * A recording's scenario that fails before its end writes no tape, so what it made is on no run
 	 * list. The sweep takes what was submitted at the job's start or after and is on no run list yet,
-	 * but never a payment the settled-refunds part leaves to settle for the next run, or a refund of
-	 * one, which that part's job may be making at the same time (PLANTED).
+	 * but never what another live part's job makes under its own order number while it runs beside
+	 * the conformance job (NOT_SWEPT): the payments part's payments (LIVE), and the payments the
+	 * settled-refunds part leaves to settle for the next run and their refunds (PLANTED).
+	 *
+	 * Not told apart: the one payment the webhooks part places through SEOCart's checkout, whose
+	 * order number is SEOCart's own, of the conformance scenarios' shape (`000001`). A sweep in a run
+	 * of all the parts can void it while the webhooks job reads its notification, and that job
+	 * cannot wait for the conformance job, as SEOCart's live workflow gives every part's job the one
+	 * condition by which it runs when chosen alone. That job runs nothing until the repository holds
+	 * the account's Signature Key. The payments part's own placement is declined, and Authorize.Net
+	 * lists no declined transaction among the unsettled.
 	 *
 	 * @since 0.2.0
 	 *
@@ -236,9 +263,16 @@ final class RunTransactions {
 	public static function swept( array $entry, \DateTimeImmutable $since, array $runList ): ?string {
 		$transId = (string) Fields::text( $entry, 'transId' );
 		$time    = (string) Fields::text( $entry, 'submitTimeUTC' );
+		$invoice = (string) Fields::text( $entry, 'invoiceNumber' );
 
-		if ( 1 !== preg_match( self::TRANS_ID, $transId ) || '' === $time || new \DateTimeImmutable( $time ) < $since || isset( $runList[ $transId ] ) || str_starts_with( (string) Fields::text( $entry, 'invoiceNumber' ), self::PLANTED . '-' ) ) {
+		if ( 1 !== preg_match( self::TRANS_ID, $transId ) || '' === $time || new \DateTimeImmutable( $time ) < $since || isset( $runList[ $transId ] ) ) {
 			return null;
+		}
+
+		foreach ( self::NOT_SWEPT as $orderNumber ) {
+			if ( str_starts_with( $invoice, $orderNumber . '-' ) ) {
+				return null;
+			}
 		}
 
 		return $transId;

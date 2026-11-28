@@ -86,7 +86,7 @@ return new class() extends LiveDeclaration {
 			'A payment never sent answered `not_found` after a complete listing' => 'payments',
 			'The authorized amount read back'         => 'payments',
 			'A currency the account does not process refused by Authorize.Net, and by the gateway before any request' => 'payments',
-			'Payments an earlier run left to settle refunded in two parts, each found again, and more than is left declined' => 'settled-refunds',
+			'Only when the run facts say a settled payment was found: it is refunded in two parts, each found again, and more than is left is declined' => 'settled-refunds',
 			'Two captured payments left to settle for the next run' => 'settled-refunds',
 			'The account\'s webhook listens to the events the gateway reads' => 'webhooks',
 			'The run\'s notification read by the gateway as the payment it is about' => 'webhooks',

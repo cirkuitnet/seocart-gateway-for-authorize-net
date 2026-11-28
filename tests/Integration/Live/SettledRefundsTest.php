@@ -31,8 +31,10 @@ require_once __DIR__ . '/LiveAuthorizeNetCase.php';
  * no run list, and the next run refunds the newest of those the settled batches of the last 30 days
  * hold, through the gateway: a quarter, then another quarter, each a refund transaction of its own,
  * each found again by queryRefund(), and then more than is left, which Authorize.Net declines. A
- * first run finds none, says so in its report, and plants. The refunds go on the run list, so the
- * clean-up voids them before they settle and the payment stays whole for the runs after.
+ * run that finds none, as a first run does, refunds nothing and says so plainly in its report: the
+ * verdict shows that fact beside the proof of refunds after settlement, which holds only when one
+ * was found (tests/live.php). The refunds go on the run list, so the clean-up voids them before
+ * they settle and the payment stays whole for the runs after.
  *
  * @since 0.2.0
  *
@@ -66,11 +68,13 @@ final class SettledRefundsTest extends LiveAuthorizeNetCase {
 	public function test_a_settled_payment_is_refunded_in_parts_each_found_again(): void {
 		$payment = $this->newestPlanted();
 
-		LiveRun::report( self::declaration(), 'settled', null === $payment ? 'none yet, the first run' : '1 found' );
-
 		if ( null === $payment ) {
+			LiveRun::report( self::declaration(), 'settled', 'none: no payment an earlier run left has settled yet, so this run made no refund after settlement and proved none' );
+
 			return;
 		}
+
+		LiveRun::report( self::declaration(), 'settled', '1 found' );
 
 		$transId = (string) Fields::text( $payment, 'transId' );
 		$intent  = substr( (string) Fields::text( $payment, 'order', 'description' ), -36 );
@@ -97,6 +101,8 @@ final class SettledRefundsTest extends LiveAuthorizeNetCase {
 		$tooMuch = $this->refundLive( new GatewayRefund( $intent, $transId, Money::of( $settled->minorUnits() - 2 * $part->minorUnits() + 1, $settled->currency() ), self::uuid(), Mode::Test ) );
 
 		$this->assertSame( array( Outcome::Declined, 'refund_exceeds_capture' ), array( $tooMuch->outcome, $tooMuch->errorCode ) );
+
+		LiveRun::report( self::declaration(), 'settled', '1 found: refunded in two parts, each found again, and more than was left declined' );
 	}
 
 	/**

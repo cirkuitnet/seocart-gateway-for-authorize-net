@@ -1,10 +1,11 @@
 # Proves the adapter against Authorize.Net's sandbox with the repository's sandbox secrets: the
 # conformance suite with every request sent to Authorize.Net; the payments part: the account, a
 # decline, the same authorization sent twice, a payment found by the search and one never sent, the
-# amount read back and another currency refused; the settled-refunds part: payments an earlier run
-# left to settle refunded in parts, and two more left to settle for the next run; and the webhook
-# part: the account's webhook and the run's notification read by the gateway. Started by hand or
-# weekly, never by a pull request or a push, so it is never a check a merge waits for: a
+# amount read back and another currency refused; the settled-refunds part: a payment an earlier run
+# left to settle refunded in parts, when one has settled (a run that finds none says so, refunds
+# nothing and proves no refund after settlement), and two more left to settle for the next run; and
+# the webhook part: the account's webhook and the run's notification read by the gateway. Started by
+# hand or weekly, never by a pull request or a push, so it is never a check a merge waits for: a
 # provider's outage must not block one.
 #
 # SEOCart's extension workflow (extension-ci.yml) takes no secrets, so each job here repeats its
@@ -237,8 +238,9 @@ jobs:
             - *setup
             - *settings
 
-            # Payments an earlier run left to settle refunded in two parts and more than is left
-            # declined; two captured payments left to settle for the next run, on no run list.
+            # A payment an earlier run left to settle, when one has settled, refunded in two parts and
+            # more than is left declined; two captured payments left to settle for the next run, on no
+            # run list.
             - name: Run the settled refunds against Authorize.Net's sandbox
               id: run
               run: sh seocart/bin/ci/extension-live.sh live ext settled-refunds

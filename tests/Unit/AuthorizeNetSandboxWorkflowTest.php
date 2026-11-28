@@ -24,11 +24,14 @@ use SEOCart\Tests\Conformance\Payment\Live\WorkflowFacts;
  * job's settings file is written, which holds the sandbox account's transaction key, the job runs
  * only what SettingsLast's closed lists allow: SEOCart's suite and live steps, and the clean-up, which
  * runs only commands that cannot install, download or build. No class of SEOCart's live workflow is
- * left copied in the plugin's tests.
+ * left copied in the plugin's tests. The verdict claims refunds after settlement only as holding
+ * when the run found a settled payment, which its facts say.
  *
  * Planted violations, each shown red and removed: `push:` among the workflow's triggers fails
  * test_a_fact_planted_broken_is_found; `npm ci` in the script's clean-up fails
- * test_a_command_off_the_lists_after_the_settings_file_is_found.
+ * test_a_command_off_the_lists_after_the_settings_file_is_found; refunds after settlement claimed
+ * without their condition fails
+ * test_refunds_after_settlement_are_claimed_only_when_a_settled_payment_was_found.
  *
  * @since 0.2.0
  */
@@ -107,6 +110,23 @@ final class AuthorizeNetSandboxWorkflowTest extends TestCase {
 	 */
 	public function test_no_class_of_seocarts_live_workflow_is_copied(): void {
 		$this->assertSame( array(), WorkflowFacts::copies( dirname( __DIR__, 2 ) ) );
+	}
+
+	/**
+	 * Tests that the verdict claims refunds after settlement only for a run that found a settled payment: a run that found none, as a first run does, says so in its facts and proved none.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_refunds_after_settlement_are_claimed_only_when_a_settled_payment_was_found(): void {
+		$declaration = self::declaration();
+		$claims      = array_filter( array_keys( $declaration->proofs(), 'settled-refunds', true ), static fn( string $proof ): bool => str_contains( $proof, 'refunded' ) );
+
+		$this->assertContains( 'settled', $declaration->facts(), 'The verdict must show whether a settled payment was found.' );
+		$this->assertNotSame( array(), $claims );
+
+		foreach ( $claims as $proof ) {
+			$this->assertStringStartsWith( 'Only when the run facts say a settled payment was found: ', $proof );
+		}
 	}
 
 	/**

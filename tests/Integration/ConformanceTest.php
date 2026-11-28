@@ -14,17 +14,30 @@ namespace SEOCart\GatewayForAuthorizeNet\Tests\Integration;
 use SEOCart\GatewayForAuthorizeNet\Gateway;
 use SEOCart\Tests\Conformance\Payment\GatewayConformanceCase;
 
+// SEOCart's integration bootstrap autoloads this plugin's src/ alone: the suite's declarations of Authorize.Net are loaded by their path.
+require_once __DIR__ . '/AuthorizeNetSuiteDeclarations.php';
+
 /**
- * Holds the gateway this plugin registers to every rule of SEOCart's payment gateway conformance suite, replaying its provider's answers from tests/tapes.
+ * Holds the gateway this plugin registers to every rule of SEOCart's payment gateway conformance suite, replaying Authorize.Net's answers from tests/tapes.
  *
  * `sh ../seocart/bin/ci/extension.sh conformance . payments` runs it; a plain run of the
- * integration suite leaves it out. A rule that places a payment needs a payment token of each
- * scenario it places (tokens()); while the capability matrix declares nothing, those rules are
- * skipped and say so.
+ * integration suite leaves it out. The tapes are Authorize.Net's sandbox, recorded with
+ * SEOCART_TAPE=record, SEOCART_TAPE_SETTINGS naming a file of the test mode's settings readable by
+ * its owner alone, and a fresh SEOCART_TAPE_NONCE each time, as Authorize.Net refuses a second
+ * authorization or refund of the same invoice number inside its duplicate window. While recording,
+ * each placement is paid with a nonce Accept.js makes in a browser (Node and a Chromium,
+ * SEOCART_LIVE_BROWSER naming one where Playwright has none of its own). The webhook deliveries are
+ * the fixtures in tests/fixtures/authorize-net/webhooks.
+ *
+ * What the suite is told of Authorize.Net is AuthorizeNetSuiteDeclarations, which the live tests
+ * use too.
  *
  * @since 0.1.0
+ * @since 0.2.0 Pays with Accept's nonces, and reads the delivery fixtures.
  */
 final class ConformanceTest extends GatewayConformanceCase {
+
+	use AuthorizeNetSuiteDeclarations;
 
 	/**
 	 * Returns the id the plugin registers the gateway under.

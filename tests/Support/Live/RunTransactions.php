@@ -186,4 +186,22 @@ final class RunTransactions {
 	public static function isRuns( array $transaction, string $uuid ): bool {
 		return References::ownTransaction( $transaction, $uuid ) || str_starts_with( (string) Fields::text( $transaction, 'order', 'description' ), 'Refund ' . $uuid . ' of ' );
 	}
+
+	/**
+	 * Returns the store uuid a transaction's description names it for: an authorization's intent, or a refund's own uuid; null for a description the store does not write.
+	 *
+	 * For a clean-up that lists what a run made from Authorize.Net's unsettled list when no tape of
+	 * it was written, as a recording whose scenario failed before its end writes none.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<mixed> $transaction The transaction.
+	 * @return string|null The uuid.
+	 */
+	public static function storeUuid( array $transaction ): ?string {
+		$description = (string) Fields::text( $transaction, 'order', 'description' );
+		$uuid        = 1 === preg_match( '/^Refund (\S+) of /', $description, $refund ) ? $refund[1] : substr( $description, -36 );
+
+		return 1 === preg_match( self::UUID, $uuid ) && self::isRuns( $transaction, $uuid ) ? $uuid : null;
+	}
 }

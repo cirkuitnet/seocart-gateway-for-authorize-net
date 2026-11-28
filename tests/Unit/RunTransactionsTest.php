@@ -104,6 +104,18 @@ final class RunTransactionsTest extends TestCase {
 	}
 
 	/**
+	 * Tests the store uuid read from a transaction's description: an authorization's intent, a refund's own uuid, and none for a description the store does not write.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_the_store_uuid_is_read_from_a_description_the_store_writes(): void {
+		$this->assertSame( self::INTENT, RunTransactions::storeUuid( Answers::transactionRead( 'authorizedPendingCapture', 'Order 1001 ' . self::INTENT, '1001-a0199c0de' ) ) );
+		$this->assertSame( self::REFUND, RunTransactions::storeUuid( Answers::refundRead( 'refundPendingSettlement', self::REFUND, self::INTENT, Answers::TRANS_ID ) ) );
+		$this->assertNull( RunTransactions::storeUuid( Answers::transactionRead( 'authorizedPendingCapture', 'Invoice 1001 ' . self::INTENT, '1001' ) ) );
+		$this->assertNull( RunTransactions::storeUuid( Answers::transactionRead( 'authorizedPendingCapture', 'Order 1001', '1001' ) ) );
+	}
+
+	/**
 	 * Tests that what the run's reading of an answer writes for itself is what the gateway's classes write: it is read outside WordPress, where they cannot be loaded.
 	 *
 	 * @since 0.2.0

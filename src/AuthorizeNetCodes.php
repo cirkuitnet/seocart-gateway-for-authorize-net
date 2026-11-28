@@ -400,6 +400,15 @@ final class AuthorizeNetCodes {
 	public const OTHER_WORDS = array( 'eCommerce', 'Card Not Present', 'Visa', 'MasterCard', 'AmericanExpress', 'Discover', 'JCB', 'DinersClub', 'transaction', 'submitTimeUTC', 'duplicateWindow', 'allowPartialAuth', 'seocart_key' );
 
 	/**
+	 * The names of 20 characters or more of the fields Authorize.Net's answers hold, which a tape keeps as words: SEOCart's tape scanner reads an answer that begins with a byte-order mark as text, not as JSON, so a field's name is read as a word of it.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var list<string>
+	 */
+	public const LONG_FIELD_NAMES = array( 'SupplementalDataQualificationIndicator', 'responseReasonDescription', 'authorizationIndicator', 'debtRepaymentIndicator' );
+
+	/**
 	 * The shape of a message code: `I` or `E` and five digits.
 	 *
 	 * @since 0.2.0
@@ -570,6 +579,7 @@ final class AuthorizeNetCodes {
 					self::TRANSACTION_STATUSES,
 					self::EVENT_TYPES,
 					self::OTHER_WORDS,
+					self::LONG_FIELD_NAMES,
 					self::TOKEN_REFUSALS,
 					self::CONFIGURATION_MESSAGES
 				)

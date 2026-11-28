@@ -231,7 +231,6 @@ final class SandboxContext implements ExtensionContext {
 					array(
 						CURLOPT_CUSTOMREQUEST  => $request->method,
 						CURLOPT_HTTPHEADER     => $headers,
-						CURLOPT_POSTFIELDS     => (string) $request->body,
 						CURLOPT_RETURNTRANSFER => true,
 						CURLOPT_FOLLOWLOCATION => false,
 						CURLOPT_TIMEOUT        => 30,
@@ -239,6 +238,11 @@ final class SandboxContext implements ExtensionContext {
 						CURLOPT_SSL_VERIFYHOST => 2,
 					)
 				);
+
+				// A body only for a request that has one: the Webhooks API's reads are GETs with none.
+				if ( null !== $request->body ) {
+					curl_setopt( $curl, CURLOPT_POSTFIELDS, $request->body ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- as above.
+				}
 
 				$body   = curl_exec( $curl );
 				$status = (int) curl_getinfo( $curl, CURLINFO_RESPONSE_CODE );

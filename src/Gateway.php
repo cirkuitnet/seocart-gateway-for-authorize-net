@@ -372,35 +372,66 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
-	 * Asks Authorize.Net to capture an authorized intent.
+	 * Captures the authorized amount asked for, all of it or less: Authorize.Net takes one capture of a transaction, and releases the rest.
+	 *
+	 * The amount is always sent. Nothing is read first, as the id is the store's own. An approval
+	 * that names the payment's own transaction and echoes the capture's key is the capture; any other
+	 * answer, such as Authorize.Net's answer to a capture asked again, which approves with no
+	 * transaction, is followed by one read of the payment, whose state decides (Results::afterCapture()).
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 Asks Authorize.Net.
 	 *
-	 * @throws \LogicException Always, until the operation is built.
+	 * @throws GatewayUnavailable When Authorize.Net gave no answer the gateway can act on, or the intent has no transaction.
 	 *
 	 * @param CaptureRequest $request The intent and the amount.
-	 * @return GatewayResult Never returned.
+	 * @return GatewayResult Authorize.Net's answer, not yet applied.
 	 */
 	public function capture( CaptureRequest $request ): GatewayResult {
-		unset( $request );
+		$this->requireCurrency( 'capture', $request->amount );
 
-		return $this->notBuilt( 'capture' );
+		$transId = $this->knownTransId( 'capture', $request->mode, $request->intentUuid, $request->providerIntentId );
+		$answer  = $this->api()->send( $request->mode, 'capture', 'createTransactionRequest', Requests::capture( $request, $transId ) );
+		$this->noteAnswer( 'capture', $request->mode, $request->intentUuid, $answer );
+
+		if ( self::approvedOn( $answer, $transId, $request->idempotencyKey() ) ) {
+			return $this->mapped( 'capture', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::approved( Operation::Capture, $request->intentUuid, $request->amount, $transId ) );
+		}
+
+		$payment = $this->ownTransaction( 'capture', $request->mode, $transId, $request->intentUuid );
+
+		return $this->mapped( 'capture', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::afterCapture( $payment, $request, $transId ) );
 	}
 
 	/**
-	 * Asks Authorize.Net to cancel an authorization.
+	 * Voids the payment's transaction, releasing what it holds.
+	 *
+	 * An approved void reports the request's amount: what the void released. An approval that names
+	 * the payment's own transaction and echoes the void's key is the void; any other answer, such as
+	 * Authorize.Net's answer to a void asked again, is followed by one read of the payment: voided or
+	 * expired is the void (Results::afterVoid()), and anything else, a capture a person settled at
+	 * Authorize.Net included, is no answer.
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 Asks Authorize.Net.
 	 *
-	 * @throws \LogicException Always, until the operation is built.
+	 * @throws GatewayUnavailable When Authorize.Net gave no answer the gateway can act on, or the intent has no transaction.
 	 *
 	 * @param VoidRequest $request The intent and why it is voided.
-	 * @return GatewayResult Never returned.
+	 * @return GatewayResult Authorize.Net's answer, not yet applied.
 	 */
 	public function void( VoidRequest $request ): GatewayResult {
-		unset( $request );
+		$transId = $this->knownTransId( 'void', $request->mode, $request->intentUuid, $request->providerIntentId );
+		$answer  = $this->api()->send( $request->mode, 'void', 'createTransactionRequest', Requests::void( $transId, $request->idempotencyKey() ) );
+		$this->noteAnswer( 'void', $request->mode, $request->intentUuid, $answer );
 
-		return $this->notBuilt( 'void' );
+		if ( self::approvedOn( $answer, $transId, $request->idempotencyKey() ) ) {
+			return $this->mapped( 'void', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::approved( Operation::Void, $request->intentUuid, $request->amount, $transId ) );
+		}
+
+		$payment = $this->ownTransaction( 'void', $request->mode, $transId, $request->intentUuid );
+
+		return $this->mapped( 'void', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::afterVoid( $payment, $request, $transId ) );
 	}
 
 	/**

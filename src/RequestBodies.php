@@ -1,6 +1,6 @@
 <?php
 /**
- * Requests: the body of each request the gateway sends to Authorize.Net, in the order its schema reads
+ * RequestBodies: the body of each request the gateway sends to Authorize.Net, in the order its schema reads
  *
  * @package SEOCart\GatewayForAuthorizeNet
  * @since   0.2.0
@@ -36,7 +36,7 @@ use SEOCart\Contracts\Payment\PaymentRequest;
  *
  * @since 0.2.0
  */
-final class Requests {
+final class RequestBodies {
 
 	/**
 	 * How long Authorize.Net refuses the same authorization or refund sent again, in seconds: eight hours, the most it takes.

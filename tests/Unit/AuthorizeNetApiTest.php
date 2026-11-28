@@ -14,7 +14,7 @@ namespace SEOCart\GatewayForAuthorizeNet\Tests\Unit;
 use SEOCart\Contracts\Payment\Mode;
 use SEOCart\Contracts\TransportFailure;
 use SEOCart\GatewayForAuthorizeNet\AuthorizeNetApi;
-use SEOCart\GatewayForAuthorizeNet\Requests;
+use SEOCart\GatewayForAuthorizeNet\RequestBodies;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\FakeAuthorizeNet;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\FakeContext;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\GatewayTestCase;
@@ -43,7 +43,7 @@ final class AuthorizeNetApiTest extends GatewayTestCase {
 		foreach ( array( Mode::Test, Mode::Live ) as $mode ) {
 			$this->context->anet->answer( FakeAuthorizeNet::DETAILS, '{"transaction":{"transId":"120012345678"},"messages":{"resultCode":"Ok","message":[{"code":"I00001","text":"Successful."}]}}' );
 
-			$answer  = ( new AuthorizeNetApi( $this->context ) )->send( $mode, 'query', 'getTransactionDetailsRequest', Requests::details( '120012345678' ) );
+			$answer  = ( new AuthorizeNetApi( $this->context ) )->send( $mode, 'query', 'getTransactionDetailsRequest', RequestBodies::details( '120012345678' ) );
 			$request = $this->context->anet->requests[ count( $this->context->anet->requests ) - 1 ];
 			$login   = $this->context->settings[ $mode->value ]['api_login_id'];
 			$key     = $this->context->settings[ $mode->value ]['transaction_key'];
@@ -67,7 +67,7 @@ final class AuthorizeNetApiTest extends GatewayTestCase {
 	public function test_a_request_that_gets_no_answer_is_never_sent_again(): void {
 		$this->context->anet->fail( FakeAuthorizeNet::DETAILS, TransportFailure::TIMEOUT );
 
-		$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', Requests::details( '120012345678' ) ) );
+		$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', RequestBodies::details( '120012345678' ) ) );
 
 		$this->assertCount( 1, $this->context->anet->requests );
 		$this->assertSame(
@@ -90,7 +90,7 @@ final class AuthorizeNetApiTest extends GatewayTestCase {
 		foreach ( array( '<html>502 Bad Gateway</html>', '[]', '' ) as $body ) {
 			$this->context->anet->answer( FakeAuthorizeNet::DETAILS, $body, 502 );
 
-			$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', Requests::details( '120012345678' ) ) );
+			$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', RequestBodies::details( '120012345678' ) ) );
 		}
 
 		$this->assertSame( 502, $this->context->log->contextOf( 'authorize_net.unavailable' )['http_status'] ?? null );
@@ -105,14 +105,14 @@ final class AuthorizeNetApiTest extends GatewayTestCase {
 	public function test_refused_or_missing_credentials_are_no_answer(): void {
 		$this->context->anet->answer( FakeAuthorizeNet::DETAILS, '{"messages":{"resultCode":"Error","message":[{"code":"E00007","text":"User authentication failed due to invalid authentication values."}]}}' );
 
-		$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', Requests::details( '120012345678' ) ) );
+		$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', RequestBodies::details( '120012345678' ) ) );
 
 		$this->assertSame( 'error', $this->context->log->levelOf( 'authorize_net.credentials_refused' ) );
 		$this->assertSame( 'E00007', $this->context->log->contextOf( 'authorize_net.credentials_refused' )['message_code'] ?? null );
 
 		$this->context->settings['test']['api_login_id'] = '';
 
-		$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', Requests::details( '120012345678' ) ) );
+		$this->unavailable( fn() => ( new AuthorizeNetApi( $this->context ) )->send( Mode::Test, 'query', 'getTransactionDetailsRequest', RequestBodies::details( '120012345678' ) ) );
 
 		$this->assertCount( 1, $this->context->anet->requests );
 		$this->assertContains( 'authorize_net.not_configured', $this->context->log->codes() );

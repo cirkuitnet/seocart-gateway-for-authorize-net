@@ -84,7 +84,7 @@ final class AuthorizeNetApi {
 	 * @param Mode         $mode      The mode, which names the host and the credentials.
 	 * @param string       $operation The operation the request is for, for the log, such as `capture`.
 	 * @param string       $request   The request's name, one of AuthorizeNetCodes::REQUEST_NAMES.
-	 * @param array<mixed> $fields    What follows the credentials in the request, in the schema's order (Requests).
+	 * @param array<mixed> $fields    What follows the credentials in the request, in the schema's order (RequestBodies).
 	 * @return ApiAnswer The answer.
 	 */
 	public function send( Mode $mode, string $operation, string $request, array $fields ): ApiAnswer {
@@ -145,7 +145,7 @@ final class AuthorizeNetApi {
 	 * @return array<mixed> The transaction.
 	 */
 	public function transaction( Mode $mode, string $operation, string $transId ): array {
-		$answer      = $this->send( $mode, $operation, 'getTransactionDetailsRequest', Requests::details( $transId ) );
+		$answer      = $this->send( $mode, $operation, 'getTransactionDetailsRequest', RequestBodies::details( $transId ) );
 		$transaction = $answer->transaction();
 
 		if ( $answer->isOk() && array() !== $transaction ) {
@@ -169,7 +169,7 @@ final class AuthorizeNetApi {
 	 * @return ApiAnswer The answer: its `transactions` and `totalNumInResultSet`.
 	 */
 	public function unsettled( Mode $mode, string $operation, int $page, int $limit ): ApiAnswer {
-		$answer = $this->send( $mode, $operation, 'getUnsettledTransactionListRequest', Requests::unsettled( $page, $limit ) );
+		$answer = $this->send( $mode, $operation, 'getUnsettledTransactionListRequest', RequestBodies::unsettled( $page, $limit ) );
 
 		return $answer->isOk() ? $answer : $this->refusedRead( $mode, $operation, $answer );
 	}

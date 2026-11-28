@@ -134,8 +134,8 @@ trait AuthorizeNetSuiteDeclarations {
 	 * `POST /xml/v1/request.api`: `getTransactionDetailsRequest` returns one transaction and
 	 * `getUnsettledTransactionListRequest` a page of the unsettled ones (the Transaction Reporting
 	 * calls), and neither changes a transaction. The gateway's reads carry the transaction's id, or
-	 * the page's sorting and paging, and no key and no amount (Requests::details(),
-	 * Requests::unsettled()); the recorded reads show it.
+	 * the page's sorting and paging, and no key and no amount (RequestBodies::details(),
+	 * RequestBodies::unsettled()); the recorded reads show it.
 	 *
 	 * @since 0.2.0
 	 *

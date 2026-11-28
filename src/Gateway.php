@@ -341,7 +341,7 @@ final class Gateway implements PaymentGateway {
 			return $this->declined( 'authorize', Results::declined( Operation::Authorize, $request->intentUuid, $request->amount, null, Results::INVALID_TOKEN ) );
 		}
 
-		$answer = $this->api()->send( $request->mode, 'authorize', 'createTransactionRequest', Requests::authorize( $request, $token ) );
+		$answer = $this->api()->send( $request->mode, 'authorize', 'createTransactionRequest', RequestBodies::authorize( $request, $token ) );
 		$this->noteAnswer( 'authorize', $request->mode, $request->intentUuid, $answer );
 
 		if ( null === $answer->responseCode() && in_array( $answer->messageCode(), AuthorizeNetCodes::TOKEN_REFUSALS, true ) ) {
@@ -391,7 +391,7 @@ final class Gateway implements PaymentGateway {
 		$this->requireCurrency( 'capture', $request->amount );
 
 		$transId = $this->knownTransId( 'capture', $request->mode, $request->intentUuid, $request->providerIntentId );
-		$answer  = $this->api()->send( $request->mode, 'capture', 'createTransactionRequest', Requests::capture( $request, $transId ) );
+		$answer  = $this->api()->send( $request->mode, 'capture', 'createTransactionRequest', RequestBodies::capture( $request, $transId ) );
 		$this->noteAnswer( 'capture', $request->mode, $request->intentUuid, $answer );
 
 		if ( self::approvedOn( $answer, $transId, $request->idempotencyKey() ) ) {
@@ -422,7 +422,7 @@ final class Gateway implements PaymentGateway {
 	 */
 	public function void( VoidRequest $request ): GatewayResult {
 		$transId = $this->knownTransId( 'void', $request->mode, $request->intentUuid, $request->providerIntentId );
-		$answer  = $this->api()->send( $request->mode, 'void', 'createTransactionRequest', Requests::void( $transId, $request->idempotencyKey() ) );
+		$answer  = $this->api()->send( $request->mode, 'void', 'createTransactionRequest', RequestBodies::void( $transId, $request->idempotencyKey() ) );
 		$this->noteAnswer( 'void', $request->mode, $request->intentUuid, $answer );
 
 		if ( self::approvedOn( $answer, $transId, $request->idempotencyKey() ) ) {
@@ -626,7 +626,7 @@ final class Gateway implements PaymentGateway {
 	 */
 	private function refundSettled( GatewayRefund $request, string $transId, array $payment ): GatewayResult {
 		$lastFour = AuthorizeNetCodes::lastFour( Fields::text( $payment, 'payment', 'creditCard', 'cardNumber' ) ) ?? $this->unavailable( 'refund', $request->mode, $request->intentUuid, 'authorize_net.no_masked_card', 'The settled payment holds no masked card number Authorize.Net\'s refund could name, so nothing was sent.' );
-		$answer   = $this->api()->send( $request->mode, 'refund', 'createTransactionRequest', Requests::refund( $request, $transId, $lastFour, Fields::text( $payment, 'order', 'invoiceNumber' ) ) );
+		$answer   = $this->api()->send( $request->mode, 'refund', 'createTransactionRequest', RequestBodies::refund( $request, $transId, $lastFour, Fields::text( $payment, 'order', 'invoiceNumber' ) ) );
 		$this->noteAnswer( 'refund', $request->mode, $request->intentUuid, $answer );
 
 		$refundId = $answer->transId();
@@ -654,7 +654,7 @@ final class Gateway implements PaymentGateway {
 	 * @return GatewayResult The refund's result.
 	 */
 	private function refundByVoid( GatewayRefund $request, string $transId ): GatewayResult {
-		$answer = $this->api()->send( $request->mode, 'refund', 'createTransactionRequest', Requests::void( $transId, $request->idempotencyKey() ) );
+		$answer = $this->api()->send( $request->mode, 'refund', 'createTransactionRequest', RequestBodies::void( $transId, $request->idempotencyKey() ) );
 		$this->noteAnswer( 'refund', $request->mode, $request->intentUuid, $answer );
 
 		if ( self::approvedOn( $answer, $transId, $request->idempotencyKey() ) ) {
@@ -680,7 +680,7 @@ final class Gateway implements PaymentGateway {
 	 */
 	private function amountChanged( PaymentRequest $request, string $transId ): GatewayResult {
 		$key    = $request->intentUuid . ':amount-void';
-		$answer = $this->api()->send( $request->mode, 'authorize', 'createTransactionRequest', Requests::void( $transId, $key ) );
+		$answer = $this->api()->send( $request->mode, 'authorize', 'createTransactionRequest', RequestBodies::void( $transId, $key ) );
 		$this->noteAnswer( 'authorize', $request->mode, $request->intentUuid, $answer );
 
 		if ( ! self::approvedOn( $answer, $transId, $key ) ) {

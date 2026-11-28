@@ -18,7 +18,7 @@ use SEOCart\Contracts\Payment\GatewayRefund;
 use SEOCart\Contracts\Payment\Mode;
 use SEOCart\Contracts\Payment\PaymentRequest;
 use SEOCart\GatewayForAuthorizeNet\PaymentTokens;
-use SEOCart\GatewayForAuthorizeNet\Requests;
+use SEOCart\GatewayForAuthorizeNet\RequestBodies;
 use SEOCart\Support\Currency;
 use SEOCart\Support\Money;
 
@@ -36,7 +36,7 @@ use SEOCart\Support\Money;
  *
  * @since 0.2.0
  */
-final class RequestsTest extends TestCase {
+final class RequestBodiesTest extends TestCase {
 
 	/**
 	 * The intent of the tests.
@@ -54,7 +54,7 @@ final class RequestsTest extends TestCase {
 	 */
 	public function test_an_authorization_in_the_schemas_order(): void {
 		$request = self::authorization( new BillingContact( 'US', 'Ada', 'Lovelace', 'Analytical Engines', '12 Main St', 'Suite 4', 'Bellevue', 'WA', '98004' ) );
-		$fields  = Requests::authorize( $request, self::token( null ) )['transactionRequest'];
+		$fields  = RequestBodies::authorize( $request, self::token( null ) )['transactionRequest'];
 
 		$this->assertSame( array( 'transactionType', 'amount', 'currencyCode', 'payment', 'order', 'billTo', 'transactionSettings', 'userFields' ), array_keys( $fields ) );
 		$this->assertSame( 'authOnlyTransaction', $fields['transactionType'] );
@@ -117,9 +117,9 @@ final class RequestsTest extends TestCase {
 	 * @since 0.2.0
 	 */
 	public function test_the_billing_address_and_the_sandboxs_postcode(): void {
-		$withZip = Requests::authorize( self::authorization( new BillingContact( 'US', 'Ada', postcode: '98004' ) ), self::token( '46282' ) )['transactionRequest'];
-		$bare    = Requests::authorize( self::authorization( null ), self::token( null ) )['transactionRequest'];
-		$long    = Requests::authorize( self::authorization( new BillingContact( 'US', str_repeat( 'é', 70 ), line1: str_repeat( 'a', 70 ) ) ), self::token( null ) )['transactionRequest'];
+		$withZip = RequestBodies::authorize( self::authorization( new BillingContact( 'US', 'Ada', postcode: '98004' ) ), self::token( '46282' ) )['transactionRequest'];
+		$bare    = RequestBodies::authorize( self::authorization( null ), self::token( null ) )['transactionRequest'];
+		$long    = RequestBodies::authorize( self::authorization( new BillingContact( 'US', str_repeat( 'é', 70 ), line1: str_repeat( 'a', 70 ) ) ), self::token( null ) )['transactionRequest'];
 
 		$this->assertSame(
 			array(
@@ -142,9 +142,9 @@ final class RequestsTest extends TestCase {
 	 */
 	public function test_a_capture_a_void_and_a_refund_in_the_schemas_order(): void {
 		$usd     = Currency::of( 'USD' );
-		$capture = Requests::capture( new CaptureRequest( self::INTENT, '120012345678', Money::of( 1999, $usd ), Mode::Test ), '120012345678' )['transactionRequest'];
-		$void    = Requests::void( '120012345678', self::INTENT . ':void' )['transactionRequest'];
-		$refund  = Requests::refund( new GatewayRefund( self::INTENT, '120012345678', Money::of( 500, $usd ), '0199c0de-0000-7000-8000-00000000b001', Mode::Test ), '120012345678', 'XXXX1111', '000001-a0199c0de' )['transactionRequest'];
+		$capture = RequestBodies::capture( new CaptureRequest( self::INTENT, '120012345678', Money::of( 1999, $usd ), Mode::Test ), '120012345678' )['transactionRequest'];
+		$void    = RequestBodies::void( '120012345678', self::INTENT . ':void' )['transactionRequest'];
+		$refund  = RequestBodies::refund( new GatewayRefund( self::INTENT, '120012345678', Money::of( 500, $usd ), '0199c0de-0000-7000-8000-00000000b001', Mode::Test ), '120012345678', 'XXXX1111', '000001-a0199c0de' )['transactionRequest'];
 
 		$this->assertSame(
 			array(
@@ -208,7 +208,7 @@ final class RequestsTest extends TestCase {
 	 * @since 0.2.0
 	 */
 	public function test_the_reads_name_no_payment_but_the_one_read(): void {
-		$this->assertSame( array( 'transId' => '120012345678' ), Requests::details( '120012345678' ) );
+		$this->assertSame( array( 'transId' => '120012345678' ), RequestBodies::details( '120012345678' ) );
 		$this->assertSame(
 			array(
 				'sorting' => array(
@@ -220,7 +220,7 @@ final class RequestsTest extends TestCase {
 					'offset' => '2',
 				),
 			),
-			Requests::unsettled( 2, 1000 )
+			RequestBodies::unsettled( 2, 1000 )
 		);
 	}
 

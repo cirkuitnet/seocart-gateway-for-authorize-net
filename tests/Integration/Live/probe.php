@@ -33,7 +33,7 @@ use SEOCart\GatewayForAuthorizeNet\Fields;
 use SEOCart\GatewayForAuthorizeNet\Gateway;
 use SEOCart\GatewayForAuthorizeNet\PaymentTokens;
 use SEOCart\GatewayForAuthorizeNet\References;
-use SEOCart\GatewayForAuthorizeNet\Requests;
+use SEOCart\GatewayForAuthorizeNet\RequestBodies;
 use SEOCart\GatewayForAuthorizeNet\Tests\Integration\Live\AuthorizeNetTestApi;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\AcceptTokens;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\Live\SandboxContext;
@@ -221,7 +221,7 @@ function probe_authorize( AuthorizeNetTestApi $api, string $uuid, Money $amount,
 		throw new \RuntimeException( 'The token does not read as one the gateway accepts.' );
 	}
 
-	return array( $api->send( 'createTransactionRequest', Requests::authorize( $request, $read ) ), $request );
+	return array( $api->send( 'createTransactionRequest', RequestBodies::authorize( $request, $read ) ), $request );
 }
 
 /**
@@ -329,8 +329,8 @@ probe_say( 'read A', probe_details( $api->details( $idA ), '20.00', $orderA['des
 
 // a, b, h: a capture of part, the same capture again, and the payment after.
 $capture = new CaptureRequest( $uuidA, $idA, Money::of( 1999, $usd ), Mode::Test );
-probe_say( 'capture A 19.99', probe_transaction( $api, $api->send( 'createTransactionRequest', Requests::capture( $capture, $idA ) ), $capture->idempotencyKey(), $idA ) );
-probe_say( 'capture A 19.99 again', probe_transaction( $api, $api->send( 'createTransactionRequest', Requests::capture( $capture, $idA ) ), $capture->idempotencyKey(), $idA ) );
+probe_say( 'capture A 19.99', probe_transaction( $api, $api->send( 'createTransactionRequest', RequestBodies::capture( $capture, $idA ) ), $capture->idempotencyKey(), $idA ) );
+probe_say( 'capture A 19.99 again', probe_transaction( $api, $api->send( 'createTransactionRequest', RequestBodies::capture( $capture, $idA ) ), $capture->idempotencyKey(), $idA ) );
 probe_say( 'read A', probe_details( $api->details( $idA ), '19.99', $orderA['description'], $orderA['invoiceNumber'] ) );
 
 // a, b, h: a second payment, voided, voided again, read, and captured after the void.
@@ -351,7 +351,7 @@ if ( null !== $second ) {
 		probe_say( 'read B', probe_details( $api->details( $idB ), '20.00', $orderB['description'], $orderB['invoiceNumber'] ) );
 
 		$captureB = new CaptureRequest( $uuidB, $idB, Money::of( 2000, $usd ), Mode::Test );
-		probe_say( 'capture B after its void', probe_transaction( $api, $api->send( 'createTransactionRequest', Requests::capture( $captureB, $idB ) ), $captureB->idempotencyKey(), $idB ) );
+		probe_say( 'capture B after its void', probe_transaction( $api, $api->send( 'createTransactionRequest', RequestBodies::capture( $captureB, $idB ) ), $captureB->idempotencyKey(), $idB ) );
 	}
 }
 

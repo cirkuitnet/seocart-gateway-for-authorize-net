@@ -21,7 +21,9 @@ use SEOCart\GatewayForAuthorizeNet\References;
  * names it with the store uuid it was made for, and Authorize.Net's own copy says so: an
  * authorization's description names its intent (References::ownTransaction()), and a refund's names
  * the refund. The clean-up voids those still unsettled, captured ones and refunds included, so the
- * sandbox's unsettled list stays short for the next search, and touches nothing else.
+ * sandbox's unsettled list stays short for the next search, and touches nothing else. A clean-up
+ * that sweeps Authorize.Net's unsettled list for what a job made since it began never takes a
+ * payment the settled-refunds part leaves to settle for the next run, or a refund of one (swept()).
  *
  * SEOCart's live steps read createdBy() through tests/live.php outside WordPress, with no
  * autoloader, where the plugin's own classes, which refuse a direct load, cannot be loaded: so it
@@ -77,6 +79,15 @@ final class RunTransactions {
 	 * @var list<string>
 	 */
 	public const UNSETTLED = array( 'authorizedPendingCapture', 'capturedPendingSettlement', 'refundPendingSettlement', 'FDSPendingReview', 'FDSAuthorizedPendingReview' );
+
+	/**
+	 * The order number of the payments the settled-refunds part leaves to settle for the next run: their invoice numbers, and their refunds', begin with it and a hyphen.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const PLANTED = 'settle-me';
 
 	/**
 	 * The transaction types that make a transaction: an authorization and a refund.
@@ -203,5 +214,33 @@ final class RunTransactions {
 		$uuid        = 1 === preg_match( '/^Refund (\S+) of /', $description, $refund ) ? $refund[1] : substr( $description, -36 );
 
 		return 1 === preg_match( self::UUID, $uuid ) && self::isRuns( $transaction, $uuid ) ? $uuid : null;
+	}
+
+	/**
+	 * Returns the transaction of an entry of Authorize.Net's unsettled list that a clean-up's sweep reads, to learn whether the store made it; null for an entry the sweep leaves alone.
+	 *
+	 * A recording's scenario that fails before its end writes no tape, so what it made is on no run
+	 * list. The sweep takes what was submitted at the job's start or after and is on no run list yet,
+	 * but never a payment the settled-refunds part leaves to settle for the next run, or a refund of
+	 * one, which that part's job may be making at the same time (PLANTED).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws \Exception When Authorize.Net lists a submission time that cannot be read.
+	 *
+	 * @param array<mixed>              $entry   The list's entry.
+	 * @param \DateTimeImmutable        $since   When the job began.
+	 * @param array<int|string, string> $runList Each store uuid, by the transaction's id, which PHP keeps as an integer key.
+	 * @return string|null The transaction's id; null when the sweep leaves it.
+	 */
+	public static function swept( array $entry, \DateTimeImmutable $since, array $runList ): ?string {
+		$transId = (string) Fields::text( $entry, 'transId' );
+		$time    = (string) Fields::text( $entry, 'submitTimeUTC' );
+
+		if ( 1 !== preg_match( self::TRANS_ID, $transId ) || '' === $time || new \DateTimeImmutable( $time ) < $since || isset( $runList[ $transId ] ) || str_starts_with( (string) Fields::text( $entry, 'invoiceNumber' ), self::PLANTED . '-' ) ) {
+			return null;
+		}
+
+		return $transId;
 	}
 }

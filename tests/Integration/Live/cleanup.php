@@ -14,7 +14,8 @@
  * A recording's scenario that fails before its end writes no tape, so what it made is on no run
  * list. With --since, the run list also takes each transaction Authorize.Net lists as unsettled
  * that was submitted at that time or after and whose description the store wrote
- * (RunTransactions::storeUuid()): for a sandbox account no one else uses at the time.
+ * (RunTransactions::storeUuid()), but never a payment the settled-refunds part leaves to settle,
+ * or a refund of one (RunTransactions::swept()): for a sandbox account no one else uses at the time.
  *
  * @package SEOCart\GatewayForAuthorizeNet
  * @since   0.2.0
@@ -24,7 +25,6 @@
 declare( strict_types=1 );
 
 use SEOCart\Contracts\Payment\GatewayUnavailable;
-use SEOCart\GatewayForAuthorizeNet\AuthorizeNetCodes;
 use SEOCart\GatewayForAuthorizeNet\Fields;
 use SEOCart\GatewayForAuthorizeNet\Tests\Integration\Live\AuthorizeNetTestApi;
 use SEOCart\GatewayForAuthorizeNet\TransactionSearch;
@@ -71,10 +71,9 @@ if ( null !== $since ) {
 		}
 
 		foreach ( $entries as $entry ) {
-			$transId = AuthorizeNetCodes::transId( Fields::text( $entry, 'transId' ) );
-			$time    = (string) Fields::text( $entry, 'submitTimeUTC' );
+			$transId = RunTransactions::swept( $entry, $since, $runList );
 
-			if ( null === $transId || '' === $time || new \DateTimeImmutable( $time ) < $since || isset( $runList[ $transId ] ) ) {
+			if ( null === $transId ) {
 				continue;
 			}
 

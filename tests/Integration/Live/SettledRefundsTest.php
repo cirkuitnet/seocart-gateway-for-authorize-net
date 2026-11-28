@@ -19,6 +19,7 @@ use SEOCart\Contracts\Payment\Outcome;
 use SEOCart\GatewayForAuthorizeNet\Amounts;
 use SEOCart\GatewayForAuthorizeNet\AuthorizeNetCodes;
 use SEOCart\GatewayForAuthorizeNet\Fields;
+use SEOCart\GatewayForAuthorizeNet\Tests\Support\Live\RunTransactions;
 use SEOCart\Support\Currency;
 use SEOCart\Support\Money;
 use SEOCart\Tests\Conformance\Payment\Live\LiveRun;
@@ -27,10 +28,11 @@ require_once __DIR__ . '/LiveAuthorizeNetCase.php';
 
 /**
  * Authorize.Net refunds a part of a payment only once its day's batch has settled it, which no run
- * waits for: each run leaves two captured payments to settle, under the order number PLANTED and on
- * no run list, and the next run refunds the newest of those the settled batches of the last 30 days
- * hold, through the gateway: a quarter, then another quarter, each a refund transaction of its own,
- * each found again by queryRefund(), and then more than is left, which Authorize.Net declines. A
+ * waits for: each run leaves two captured payments to settle, under the order number
+ * RunTransactions::PLANTED and on no run list, which no clean-up's sweep takes, and the next run
+ * refunds the newest of those the settled batches of the last 30 days hold, through the gateway: a
+ * quarter, then another quarter, each a refund transaction of its own, each found again by
+ * queryRefund(), and then more than is left, which Authorize.Net declines. A
  * run that finds none, as a first run does, refunds nothing and says so plainly in its report: the
  * verdict shows that fact beside the proof of refunds after settlement, which holds only when one
  * was found (tests/live.php). The refunds go on the run list, so the clean-up voids them before
@@ -41,15 +43,6 @@ require_once __DIR__ . '/LiveAuthorizeNetCase.php';
  * @group authorize-net-live
  */
 final class SettledRefundsTest extends LiveAuthorizeNetCase {
-
-	/**
-	 * The order number of the payments a run leaves to settle: its invoice numbers begin with it.
-	 *
-	 * @since 0.2.0
-	 *
-	 * @var string
-	 */
-	private const PLANTED = 'settle-me';
 
 	/**
 	 * How many settled batches, the newest first, are looked through.
@@ -112,7 +105,7 @@ final class SettledRefundsTest extends LiveAuthorizeNetCase {
 	 */
 	public function test_two_captured_payments_are_left_to_settle(): void {
 		for ( $planted = 1; $planted <= 2; $planted++ ) {
-			$request = self::authorization( 2000, $this->freshToken(), self::PLANTED );
+			$request = self::authorization( 2000, $this->freshToken(), RunTransactions::PLANTED );
 			$result  = $this->authorizeLive( $request, false );
 
 			$this->assertSame( Outcome::Approved, $result->outcome );
@@ -145,7 +138,7 @@ final class SettledRefundsTest extends LiveAuthorizeNetCase {
 			foreach ( Fields::objects( $this->anet->batchTransactions( (string) Fields::text( $batch, 'batchId' ), 1 )->body, 'transactions' ) as $entry ) {
 				$transId = AuthorizeNetCodes::transId( Fields::text( $entry, 'transId' ) );
 
-				if ( null !== $transId && str_starts_with( (string) Fields::text( $entry, 'invoiceNumber' ), self::PLANTED . '-a' ) && AuthorizeNetCodes::SETTLED === Fields::text( $entry, 'transactionStatus' ) ) {
+				if ( null !== $transId && str_starts_with( (string) Fields::text( $entry, 'invoiceNumber' ), RunTransactions::PLANTED . '-a' ) && AuthorizeNetCodes::SETTLED === Fields::text( $entry, 'transactionStatus' ) ) {
 					return $this->anet->details( $transId )->transaction();
 				}
 			}

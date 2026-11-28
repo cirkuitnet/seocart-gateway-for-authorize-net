@@ -15,12 +15,19 @@
 #                   here, so the gateway can be configured while the webhooks part runs nothing) and the
 #                   account's country; then reads the account's public client key from Authorize.Net
 #                   into it (tests/Integration/Live/merchant-details.php), failing when the account is
-#                   in Test Mode, processes no US dollars or has no public client key. Also starts the
+#                   in Test Mode, processes no US dollars or has no public client key. Also notes the
+#                   time it began, before which the job sends Authorize.Net nothing, and starts the
 #                   run list and the report the live tests write to.
 #   cleanup         Voids what the run left unsettled at Authorize.Net, the payments the settled-refunds
 #                   part leaves to settle aside, as they are on no run list (no webhook, key or setting
 #                   of the account is created or changed); then removes the settings file, the run list
 #                   and the report.
+#   cleanup since-start
+#                   The same, sweeping in also each unsettled transaction of the store's that
+#                   Authorize.Net lists as submitted since the settings step began: a conformance
+#                   scenario that fails before its end records no tape, so what it made is on no run
+#                   list. The payments the settled-refunds part leaves to settle, and refunds of them,
+#                   which its job may be making at the same time, are never swept in.
 #
 # Every other step is SEOCart's (seocart/bin/ci/extension-live.sh), and so are the helpers and
 # paths below that this script does not define (seocart/bin/ci/extension-live-lib.sh). Nothing here
@@ -60,6 +67,8 @@ write_settings() {
 	check_secrets
 	umask 077
 	mkdir -p "$work"
+	# Before anything of this job reaches Authorize.Net: where cleanup since-start sweeps from.
+	date -u '+%Y-%m-%dT%H:%M:%SZ' >"$work/started"
 	signature_key=${AUTHORIZE_NET_SIGNATURE_KEY:-}
 	if [ -z "$signature_key" ]; then
 		# A Signature Key of Authorize.Net's shape that signs nothing Authorize.Net sends: the gateway
@@ -87,7 +96,11 @@ write_settings() {
 cleanup() {
 	status=0
 	if [ -f "$settings" ]; then
-		php "$ext/tests/Integration/Live/cleanup.php" "$settings" "$run_list" || status=$?
+		since=''
+		if [ "${1:-}" = since-start ]; then
+			since=--since=$(cat "$work/started") || status=1
+		fi
+		php "$ext/tests/Integration/Live/cleanup.php" "$settings" "$run_list" ${since:+"$since"} || status=$?
 	else
 		echo 'cleanup: no settings file, so this job made no request to Authorize.Net.'
 	fi
@@ -98,6 +111,6 @@ cleanup() {
 case ${1:-} in
 	check-secrets) check_secrets ;;
 	settings) write_settings ;;
-	cleanup) cleanup ;;
-	*) fail 'usage: authorize-net-sandbox.sh check-secrets|settings|cleanup' ;;
+	cleanup) cleanup "${2:-}" ;;
+	*) fail 'usage: authorize-net-sandbox.sh check-secrets|settings|cleanup [since-start]' ;;
 esac

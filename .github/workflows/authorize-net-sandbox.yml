@@ -23,7 +23,8 @@
 # committed, pushed or uploaded: a run against Authorize.Net writes its recordings on the runner
 # only, and the browser takes no trace, video or screenshot. A job writes the settings file only
 # once it has installed and built everything it needs. Every job voids what it left unsettled at
-# Authorize.Net but the two payments the settled-refunds part leaves to settle, and no job creates,
+# Authorize.Net but the two payments the settled-refunds part leaves to settle, the conformance job
+# also what a scenario that failed before its end recorded on no run list, and no job creates,
 # changes or removes a webhook, a key or a setting of the account. The part tests/live.php states
 # as optional runs nothing without the secret it names, and says why; the other parts run.
 
@@ -180,10 +181,12 @@ jobs:
               id: run
               run: sh seocart/bin/ci/extension-live.sh conformance ext
 
-            - &cleanup
-              name: Void at Authorize.Net what the run left unsettled, and remove the settings file
+            # Also what the suite made since the settings step and recorded on no run list, as a
+            # scenario that fails before its end writes no tape; never the payments the
+            # settled-refunds job leaves to settle.
+            - name: Void at Authorize.Net what the run left unsettled, and remove the settings file
               if: always()
-              run: sh ext/bin/ci/authorize-net-sandbox.sh cleanup
+              run: sh ext/bin/ci/authorize-net-sandbox.sh cleanup since-start
 
     payments:
         if: github.repository == 'cirkuitnet/seocart-gateway-for-authorize-net' && contains(fromJSON('["all", "payments"]'), inputs.parts || 'all')
@@ -213,7 +216,10 @@ jobs:
               id: run
               run: sh seocart/bin/ci/extension-live.sh live ext payments
 
-            - *cleanup
+            - &cleanup
+              name: Void at Authorize.Net what the run left unsettled, and remove the settings file
+              if: always()
+              run: sh ext/bin/ci/authorize-net-sandbox.sh cleanup
 
     settled-refunds:
         if: github.repository == 'cirkuitnet/seocart-gateway-for-authorize-net' && contains(fromJSON('["all", "settled-refunds"]'), inputs.parts || 'all')

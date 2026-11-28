@@ -25,7 +25,8 @@ use SEOCart\GatewayForAuthorizeNet\Tests\Support\Live\RunTransactions;
  * the run's uuid: another's transaction listed by mistake under the run's id is never touched.
  *
  * Planted violation, shown red and removed: a transaction voided whatever its description fails
- * test_the_clean_up_voids_the_runs_unsettled_transactions_alone.
+ * test_the_clean_up_voids_the_runs_unsettled_transactions_alone; a sweep that takes a payment left
+ * to settle fails test_the_sweep_takes_what_the_job_may_have_made_and_never_the_payments_left_to_settle.
  *
  * @since 0.2.0
  */
@@ -101,6 +102,37 @@ final class RunTransactionsTest extends TestCase {
 		);
 
 		$this->assertSame( array( '120000000001', '120000000002', '120000000004' ), RunTransactions::toVoid( $runList, $transactions ) );
+	}
+
+	/**
+	 * Tests what a clean-up's sweep of the unsettled list reads: a transaction submitted since the job began and on no run list yet, never a payment the settled-refunds part leaves to settle or a refund of one.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_the_sweep_takes_what_the_job_may_have_made_and_never_the_payments_left_to_settle(): void {
+		$since   = new \DateTimeImmutable( '2026-11-28T04:24:00Z' );
+		$runList = array( '120000000002' => self::INTENT );
+		$entry   = static fn( string $transId, string $submitted, string $invoice ): array => array(
+			'transId'       => $transId,
+			'submitTimeUTC' => $submitted,
+			'invoiceNumber' => $invoice,
+		);
+
+		$this->assertSame( 'settle-me', RunTransactions::PLANTED );
+		$this->assertSame( '120000000001', RunTransactions::swept( $entry( '120000000001', '2026-11-28T04:24:00.307Z', '1001-a0199c0de' ), $since, $runList ) );
+
+		$left = array(
+			'submitted before the job began' => $entry( '120000000003', '2026-11-28T04:23:59Z', '1001-a0199c0de' ),
+			'on the run list already'        => $entry( '120000000002', '2026-11-28T04:25:00Z', '1001-a0199c0de' ),
+			'a payment left to settle'       => $entry( '120000000004', '2026-11-28T04:25:00Z', 'settle-me-a0199c0de' ),
+			'a refund of one'                => $entry( '120000000005', '2026-11-28T04:25:00Z', 'settle-me-r0199c0de' ),
+			'no transaction'                 => $entry( '0', '2026-11-28T04:25:00Z', '1001-a0199c0de' ),
+			'no time'                        => $entry( '120000000006', '', '1001-a0199c0de' ),
+		);
+
+		foreach ( $left as $case => $listed ) {
+			$this->assertNull( RunTransactions::swept( $listed, $since, $runList ), $case );
+		}
 	}
 
 	/**

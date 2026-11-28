@@ -25,13 +25,15 @@ use SEOCart\Tests\Conformance\Payment\Live\WorkflowFacts;
  * only what SettingsLast's closed lists allow: SEOCart's suite and live steps, and the clean-up, which
  * runs only commands that cannot install, download or build. No class of SEOCart's live workflow is
  * left copied in the plugin's tests. The verdict claims refunds after settlement only as holding
- * when the run found a settled payment, which its facts say.
+ * when the run found a settled payment, which its facts say. The conformance job's clean-up alone
+ * also sweeps in what the job made since its settings step.
  *
  * Planted violations, each shown red and removed: `push:` among the workflow's triggers fails
  * test_a_fact_planted_broken_is_found; `npm ci` in the script's clean-up fails
  * test_a_command_off_the_lists_after_the_settings_file_is_found; refunds after settlement claimed
  * without their condition fails
- * test_refunds_after_settlement_are_claimed_only_when_a_settled_payment_was_found.
+ * test_refunds_after_settlement_are_claimed_only_when_a_settled_payment_was_found; the conformance
+ * job's clean-up without its sweep fails test_the_conformance_jobs_clean_up_alone_sweeps_since_it_began.
  *
  * @since 0.2.0
  */
@@ -44,7 +46,7 @@ final class AuthorizeNetSandboxWorkflowTest extends TestCase {
 	 *
 	 * @var list<string>
 	 */
-	private const STEPS = array( 'cleanup' );
+	private const STEPS = array( 'cleanup', 'cleanup since-start' );
 
 	/**
 	 * Tests that the workflow as committed keeps every fact.
@@ -127,6 +129,26 @@ final class AuthorizeNetSandboxWorkflowTest extends TestCase {
 		foreach ( $claims as $proof ) {
 			$this->assertStringStartsWith( 'Only when the run facts say a settled payment was found: ', $proof );
 		}
+	}
+
+	/**
+	 * Tests that the conformance job's clean-up, and no other job's, also sweeps in what the job made since its settings step: a scenario that fails before its end records its transactions on no run list.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_the_conformance_jobs_clean_up_alone_sweeps_since_it_began(): void {
+		$sweeps = array();
+		$job    = '';
+
+		foreach ( self::lines() as $line ) {
+			if ( 1 === preg_match( '/^    ([a-z][a-z-]*):$/', $line, $match ) ) {
+				$job = $match[1];
+			} elseif ( str_ends_with( $line, ' run: sh ext/bin/ci/authorize-net-sandbox.sh cleanup since-start' ) ) {
+				$sweeps[] = $job;
+			}
+		}
+
+		$this->assertSame( array( self::declaration()->suiteJob() ), $sweeps );
 	}
 
 	/**

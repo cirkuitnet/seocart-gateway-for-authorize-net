@@ -435,35 +435,66 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
-	 * Asks Authorize.Net to give back part or all of what an intent captured.
+	 * Gives back part or all of what an intent captured, as the payment's state allows: Authorize.Net refunds nothing before the day's settlement, and voids only whole.
+	 *
+	 * The payment is read first: it holds whether it has settled, the card's masked number a refund
+	 * names, and the invoice number whose order part the refund's takes. Settled: a refund
+	 * transaction, its card named by the masked number exactly as read (refundSettled()). Captured,
+	 * not yet settled: the whole amount is given back by voiding the payment (refundByVoid()); a part
+	 * is declined `refund_not_settled` with nothing sent, so the merchant asks again once it has
+	 * settled. Voided, the whole amount asked: given back already, nothing sent. Anything else is no
+	 * answer.
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 Asks Authorize.Net.
 	 *
-	 * @throws \LogicException Always, until the operation is built.
+	 * @throws GatewayUnavailable When Authorize.Net gave no answer the gateway can act on, or the intent has no transaction.
 	 *
-	 * @param GatewayRefund $request The refund.
-	 * @return GatewayResult Never returned.
+	 * @param GatewayRefund $request The intent, the amount and the refund's uuid.
+	 * @return GatewayResult Authorize.Net's answer, not yet applied: an approval names the refund's transaction, or the payment's when it was voided.
 	 */
 	public function refund( GatewayRefund $request ): GatewayResult {
-		unset( $request );
+		$this->requireCurrency( 'refund', $request->amount );
 
-		return $this->notBuilt( 'refund' );
+		$transId = $this->knownTransId( 'refund', $request->mode, $request->intentUuid, $request->providerIntentId );
+
+		return $this->refundOf( $request, $transId, $this->ownTransaction( 'refund', $request->mode, $transId, $request->intentUuid ), true );
 	}
 
 	/**
-	 * Asks Authorize.Net what became of a refund.
+	 * Finds what became of a refund whose answer was lost: the payment voided whole, or the refund's own transaction on the unsettled list.
+	 *
+	 * The payment is read: voided, and the refund was of the whole amount it took, the money is back,
+	 * whether this refund's void or a person's did it. Otherwise the unsettled list is searched for
+	 * the refund's invoice suffix, and a transaction found is the refund only when it refers to the
+	 * payment and its description names the refund (References::ownRefund()). A refund found nowhere
+	 * is no answer, never `not_found`: a settled refund has left the list, and nothing says how long
+	 * ago it was made.
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 Asks Authorize.Net.
 	 *
-	 * @throws \LogicException Always, until the operation is built.
+	 * @throws GatewayUnavailable When Authorize.Net gave no answer the gateway can act on, the intent's transaction is not its own, or two refunds are found.
 	 *
-	 * @param GatewayRefund $request The refund.
-	 * @return GatewayResult|null Never returned.
+	 * @param GatewayRefund $request The refund, as it was asked.
+	 * @return GatewayResult|null The refund's result; null when the intent has no transaction or the refund is found nowhere.
 	 */
 	public function queryRefund( GatewayRefund $request ): ?GatewayResult {
-		unset( $request );
+		if ( null === $request->providerIntentId ) {
+			return null;
+		}
 
-		return $this->notBuilt( 'queryRefund' );
+		$transId = $this->knownTransId( 'query_refund', $request->mode, $request->intentUuid, $request->providerIntentId );
+		$payment = $this->ownTransaction( 'query_refund', $request->mode, $transId, $request->intentUuid );
+
+		if ( AuthorizeNetCodes::VOIDED === Fields::text( $payment, 'transactionStatus' ) && Amounts::matches( Fields::text( $payment, 'authAmount' ), $request->amount ) ) {
+			return $this->mapped( 'query_refund', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::approved( Operation::Refund, $request->intentUuid, $request->amount, $transId ) );
+		}
+
+		$search = $this->search()->find( $request->mode, 'query_refund', References::suffix( References::REFUND, $request->refundUuid ), static fn( array $transaction ): bool => References::ownRefund( $transaction, $request, $transId ) );
+		$refund = $this->onlyOne( 'query_refund', $request->mode, $request->intentUuid, $search['found'] );
+
+		return null === $refund ? null : $this->mapped( 'query_refund', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::refundFound( $refund, $request, $transId ) );
 	}
 
 	/**
@@ -518,24 +549,6 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
-	 * Refuses an operation the adapter has not built yet, and says so in SEOCart's log.
-	 *
-	 * @since 0.1.0
-	 *
-	 * @throws \LogicException Always.
-	 *
-	 * @param string $operation The operation's method.
-	 * @return never
-	 */
-	private function notBuilt( string $operation ): never {
-		$message = sprintf( 'The Authorize.Net adapter has not built %s() yet.', $operation );
-
-		$this->context->logger()->error( 'adapter.not_built', $message );
-
-		throw new \LogicException( $message );
-	}
-
-	/**
 	 * Returns the client of Authorize.Net's API, built on first use.
 	 *
 	 * @since 0.2.0
@@ -555,6 +568,102 @@ final class Gateway implements PaymentGateway {
 	 */
 	private function search(): TransactionSearch {
 		return new TransactionSearch( $this->api() );
+	}
+
+	/**
+	 * Gives back a refund as the payment's state allows (refund()), from the payment as it was just read.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the state allows no refund the gateway can make, or Authorize.Net gave no answer it can act on.
+	 *
+	 * @param GatewayRefund $request The refund.
+	 * @param string        $transId The payment's transaction.
+	 * @param array<mixed>  $payment The payment, as read.
+	 * @param bool          $mayVoid Whether an unsettled payment may be voided: false once a void was refused, so it is sent once.
+	 * @return GatewayResult The refund's result.
+	 */
+	private function refundOf( GatewayRefund $request, string $transId, array $payment, bool $mayVoid ): GatewayResult {
+		$status = Fields::text( $payment, 'transactionStatus' );
+		$whole  = static fn( string $field ): bool => Amounts::matches( Fields::text( $payment, $field ), $request->amount );
+
+		if ( AuthorizeNetCodes::SETTLED === $status ) {
+			return $this->refundSettled( $request, $transId, $payment );
+		}
+
+		if ( AuthorizeNetCodes::CAPTURED === $status && ! $whole( 'settleAmount' ) ) {
+			return $this->declined( 'refund', Results::declined( Operation::Refund, $request->intentUuid, $request->amount, null, Results::REFUND_NOT_SETTLED ) );
+		}
+
+		if ( AuthorizeNetCodes::CAPTURED === $status && $mayVoid ) {
+			return $this->refundByVoid( $request, $transId );
+		}
+
+		if ( AuthorizeNetCodes::VOIDED === $status && $whole( 'authAmount' ) ) {
+			return $this->mapped( 'refund', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::approved( Operation::Refund, $request->intentUuid, $request->amount, $transId ) );
+		}
+
+		$this->unavailable( 'refund', $request->mode, $request->intentUuid, 'authorize_net.unexpected_state', 'The payment stands in a state the Authorize.Net refund cannot act on.', false, array( 'status' => AuthorizeNetCodes::status( $status ) ) );
+	}
+
+	/**
+	 * Refunds a settled payment by a refund transaction, which names the card by the masked number Authorize.Net holds for it, exactly as read.
+	 *
+	 * The masked number is read from the payment and sent back in the same call, never kept or
+	 * logged, and refused unless it is `XXXX` and four digits, or the four digits (AuthorizeNetCodes::
+	 * lastFour()). An approval that names a transaction of its own and echoes the refund's key is the
+	 * refund; a refund Authorize.Net refuses for good (AuthorizeNetCodes::REFUND_DECLINES) is
+	 * declined; anything else, a duplicate included, is no answer, and queryRefund() finds the refund.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the payment holds no masked number, or Authorize.Net gave no answer the gateway can act on.
+	 *
+	 * @param GatewayRefund $request The refund.
+	 * @param string        $transId The payment's transaction.
+	 * @param array<mixed>  $payment The payment, as read.
+	 * @return GatewayResult The refund's result.
+	 */
+	private function refundSettled( GatewayRefund $request, string $transId, array $payment ): GatewayResult {
+		$lastFour = AuthorizeNetCodes::lastFour( Fields::text( $payment, 'payment', 'creditCard', 'cardNumber' ) ) ?? $this->unavailable( 'refund', $request->mode, $request->intentUuid, 'authorize_net.no_masked_card', 'The settled payment holds no masked card number Authorize.Net\'s refund could name, so nothing was sent.' );
+		$answer   = $this->api()->send( $request->mode, 'refund', 'createTransactionRequest', Requests::refund( $request, $transId, $lastFour, Fields::text( $payment, 'order', 'invoiceNumber' ) ) );
+		$this->noteAnswer( 'refund', $request->mode, $request->intentUuid, $answer );
+
+		$refundId = $answer->transId();
+
+		if ( AuthorizeNetCodes::APPROVED === $answer->responseCode() && null !== $refundId && $transId !== $refundId && References::ownAnswer( $answer, $request->idempotencyKey() ) ) {
+			return $this->mapped( 'refund', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::refunded( $request, $request->amount, $refundId, $transId ) );
+		}
+
+		$this->requireOwnAnswer( 'refund', $request->mode, $request->intentUuid, $answer, $request->idempotencyKey() );
+
+		return $this->refusal( Operation::Refund, 'refund', $request->mode, $request->intentUuid, $request->amount, $answer, AuthorizeNetCodes::REFUND_DECLINES );
+	}
+
+	/**
+	 * Refunds a payment captured and not yet settled, whole, by voiding it under the refund's key: an approved refund that names the payment's transaction.
+	 *
+	 * A void Authorize.Net does not approve is followed by one read of the payment: the batch may have
+	 * settled it in between, and the refund is then sent as a settled payment's, once; voided, the
+	 * money is back; anything else is no answer. The void is never sent again.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When Authorize.Net gave no answer the gateway can act on.
+	 *
+	 * @param GatewayRefund $request The refund, of the whole captured amount.
+	 * @param string        $transId The payment's transaction.
+	 * @return GatewayResult The refund's result.
+	 */
+	private function refundByVoid( GatewayRefund $request, string $transId ): GatewayResult {
+		$answer = $this->api()->send( $request->mode, 'refund', 'createTransactionRequest', Requests::void( $transId, $request->idempotencyKey() ) );
+		$this->noteAnswer( 'refund', $request->mode, $request->intentUuid, $answer );
+
+		if ( self::approvedOn( $answer, $transId, $request->idempotencyKey() ) ) {
+			return $this->mapped( 'refund', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::approved( Operation::Refund, $request->intentUuid, $request->amount, $transId ) );
+		}
+
+		return $this->refundOf( $request, $transId, $this->ownTransaction( 'refund', $request->mode, $transId, $request->intentUuid ), false );
 	}
 
 	/**

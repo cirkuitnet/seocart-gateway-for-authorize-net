@@ -7,16 +7,18 @@ What this plugin's payment gateway declares to SEOCart: the operations it suppor
 ## Authorize.Net (`authorize_net`)
 
 - Written against the payment contract 0.2.0.
-- Modes: test.
-- Settings: none.
-- External services: none: it calls no external service.
+- Modes: test, live.
+- Settings: `api_login_id`, `transaction_key` (secret), `client_key`, `webhook_secret` (secret), `account_country`.
+- External services: Authorize.Net at `https://api.authorize.net/*`; Authorize.Net (sandbox) at `https://apitest.authorize.net/*`.
 
 ### Capability matrix
 
-This gateway declares nothing yet: SEOCart never offers it, and refuses every operation of it before any request.
+| Currency | Account country | `authorize` | `capture` | `partial_capture` | `multi_capture` | `void` | `refund` | `partial_refund` | `off_session` | `sca` | `query` | `query_refund` | `webhooks` |
+| -------- | --------------- | ----------- | --------- | ----------------- | --------------- | ------ | -------- | ---------------- | ------------- | ----- | ------- | -------------- | ---------- |
+| USD      | US              | yes         | yes       | yes               | no              | yes    | yes      | yes              | no            | no    | yes     | yes            | yes        |
 
 ### Idempotency
 
 | Key retention | Searchable by the store's references | Search delay |
 | ------------- | ------------------------------------ | ------------ |
-| no key        | no                                   | 0 seconds    |
+| no key        | yes                                  | 300 seconds  |

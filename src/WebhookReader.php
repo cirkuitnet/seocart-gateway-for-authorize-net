@@ -39,15 +39,20 @@ use SEOCart\Support\Money;
  * An event's payload names one transaction and no uuid of the store's, no currency and, for a
  * refund, nothing of its payment. So a result names its payment by the transaction's id alone, with
  * an empty intent uuid, which SEOCart resolves; its currency is the account's, the one the gateway
- * takes. An authorization's event answers by its response code; a capture's is the capture; the
- * Fraud Detection Suite's approve, decline or hold a payment it held. A void's event is ignored,
- * naming its payment: it cannot tell a person's void from the gateway's own refund of an unsettled
- * payment by a void, and read as a void every such refund would look like money the ledger did not
- * expect; a void made at Authorize.Net is learned at the next capture, which Authorize.Net declines.
- * A refund's event is ignored with no ids, as it names only the refund: the store's own refund is
- * recorded from its answer, and one made at Authorize.Net is not seen. A sale, which the gateway
- * never makes, is ignored. Any other event is ignored as `unhandled_type`, the type Authorize.Net
- * wrote never passed on.
+ * takes. An authorization's event answers by its response code, and the Fraud Detection Suite's
+ * approve, decline or hold a payment it held, each for the amount the event names, which SEOCart
+ * takes for an approved authorization only when it is the payment's whole. A capture's event is
+ * ignored, naming its payment: the amount it carries is not shown to be the amount captured, as
+ * Authorize.Net's own record of a payment captured in part keeps the authorized amount as its
+ * `authAmount`, and SEOCart takes a capture of any amount up to the authorization. So a capture is
+ * learned from the answer to the store's own request, or from the read after an error, and one made
+ * at Authorize.Net is not seen. A void's event is ignored, naming its payment: it cannot tell a
+ * person's void from the gateway's own refund of an unsettled payment by a void, and read as a void
+ * every such refund would look like money the ledger did not expect; a void made at Authorize.Net
+ * is learned at the next capture, which Authorize.Net declines. A refund's event is ignored with no
+ * ids, as it names only the refund: the store's own refund is recorded from its answer, and one
+ * made at Authorize.Net is not seen. A sale, which the gateway never makes, is ignored. Any other
+ * event is ignored as `unhandled_type`, the type Authorize.Net wrote never passed on.
  *
  * @since 0.2.0
  */
@@ -70,6 +75,15 @@ final class WebhookReader {
 	 * @var string
 	 */
 	public const VOID_EVENT = 'void_event';
+
+	/**
+	 * Why a capture's event is ignored: the amount it carries is not shown to be the amount captured.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const CAPTURE_EVENT = 'capture_event';
 
 	/**
 	 * Why a refund's event is ignored: it names the refund alone, not the payment it gave back.
@@ -108,7 +122,7 @@ final class WebhookReader {
 	private const AUTHORIZATION = 'authorization';
 
 	/**
-	 * The capture reading of an event.
+	 * The reading of a capture's event: ignored, naming its payment.
 	 *
 	 * @since 0.2.0
 	 *
@@ -169,6 +183,18 @@ final class WebhookReader {
 	 * @var string
 	 */
 	private const SALE = 'sale';
+
+	/**
+	 * Why an event that names its payment is ignored, by its reading: a capture's and a void's.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var array<string, string>
+	 */
+	private const IGNORED_NAMING_ITS_PAYMENT = array(
+		self::CAPTURE => self::CAPTURE_EVENT,
+		self::VOID    => self::VOID_EVENT,
+	);
 
 	/**
 	 * Every event type the gateway reads, and how: the one list of the events the merchant's webhook subscribes to.
@@ -301,8 +327,8 @@ final class WebhookReader {
 
 		$transId = AuthorizeNetCodes::transId( Fields::text( $event['payload'], 'id' ) ) ?? throw new \UnexpectedValueException( 'A payment\'s event that names no transaction.' );
 
-		if ( self::VOID === $kind ) {
-			return WebhookReading::ignored( $id, $type, self::VOID_EVENT, $at, null, $transId );
+		if ( isset( self::IGNORED_NAMING_ITS_PAYMENT[ $kind ] ) ) {
+			return WebhookReading::ignored( $id, $type, self::IGNORED_NAMING_ITS_PAYMENT[ $kind ], $at, null, $transId );
 		}
 
 		if ( self::AUTHORIZATION === $kind && '3' === Fields::text( $event['payload'], 'responseCode' ) ) {
@@ -312,7 +338,6 @@ final class WebhookReader {
 		$amount = Amounts::money( Fields::text( $event['payload'], 'authAmount' ), Currency::of( Gateway::CURRENCIES[0] ) );
 
 		$result = match ( $kind ) {
-			self::CAPTURE        => Results::result( Operation::Capture, Outcome::Approved, '', $amount, $transId, $transId ),
 			self::FRAUD_APPROVED => Results::result( Operation::Authorize, Outcome::Approved, '', $amount, $transId, $transId ),
 			self::FRAUD_DECLINED => Results::result( Operation::Authorize, Outcome::Declined, '', $amount, $transId, $transId, Results::FRAUD_REVIEW_DECLINED ),
 			self::FRAUD_HELD     => Results::result( Operation::Authorize, Outcome::Pending, '', $amount, null, $transId ),

@@ -24,16 +24,18 @@ use SEOCart\GatewayForAuthorizeNet\WebhookReader;
 
 /**
  * A delivery is verified before it is decoded, then read by its type: an authorization's event by
- * its response code, a capture's as the capture, the Fraud Detection Suite's as its decision, each
- * naming its payment by the transaction's id with an empty intent uuid, in dollars. A void's event
- * is ignored naming its payment, a refund's with no ids, a sale's as unsupported, and any other as
- * `unhandled_type`. No request is sent and no clock is read, so a delivery reads the same whenever
- * it comes.
+ * its response code and the Fraud Detection Suite's as its decision, each naming its payment by the
+ * transaction's id with an empty intent uuid, in dollars. A capture's event and a void's are
+ * ignored naming their payment, a capture's whatever amount it carries, or none; a refund's with no
+ * ids, a sale's as unsupported, and any other as `unhandled_type`. No request is sent and no clock
+ * is read, so a delivery reads the same whenever it comes.
  *
  * Planted violations, each shown red and removed: the body decoded before the signature is checked
  * fails test_the_signature_is_checked_before_the_body_is_read; a window on `eventDate` fails
  * test_a_delivery_reads_the_same_whenever_it_comes; the void's event read as an approved void fails
- * test_events_that_are_not_applied.
+ * test_events_that_are_not_applied; the capture's event read as an approved capture of its
+ * `authAmount` fails test_events_that_are_not_applied and
+ * test_a_capture_event_records_no_capture_whatever_amount_it_carries.
  *
  * @since 0.2.0
  */
@@ -68,7 +70,6 @@ final class WebhookReaderTest extends GatewayTestCase {
 		$cases = array(
 			array( 'net.authorize.payment.authorization.created', '2', array( Operation::Authorize, Outcome::Declined, '120012345678', 'declined' ) ),
 			array( 'net.authorize.payment.authorization.created', '4', array( Operation::Authorize, Outcome::Pending, null, null ) ),
-			array( 'net.authorize.payment.priorAuthCapture.created', '1', array( Operation::Capture, Outcome::Approved, '120012345678', null ) ),
 			array( 'net.authorize.payment.fraud.approved', '1', array( Operation::Authorize, Outcome::Approved, '120012345678', null ) ),
 			array( 'net.authorize.payment.fraud.declined', '2', array( Operation::Authorize, Outcome::Declined, '120012345678', 'fraud_review_declined' ) ),
 			array( 'net.authorize.payment.fraud.held', '4', array( Operation::Authorize, Outcome::Pending, null, null ) ),
@@ -91,6 +92,7 @@ final class WebhookReaderTest extends GatewayTestCase {
 	 */
 	public function test_events_that_are_not_applied(): void {
 		$cases = array(
+			'net.authorize.payment.priorAuthCapture.created' => array( 'net.authorize.payment.priorAuthCapture.created', WebhookReader::CAPTURE_EVENT, '120012345678' ),
 			'net.authorize.payment.void.created'        => array( 'net.authorize.payment.void.created', WebhookReader::VOID_EVENT, '120012345678' ),
 			'net.authorize.payment.refund.created'      => array( 'net.authorize.payment.refund.created', WebhookReader::REFUND_EVENT, null ),
 			'net.authorize.payment.authcapture.created' => array( 'net.authorize.payment.authcapture.created', WebhookReader::SALE_UNSUPPORTED, null ),
@@ -110,6 +112,33 @@ final class WebhookReaderTest extends GatewayTestCase {
 
 		$customer = $this->read( TestDeliveries::body( TestDeliveries::CUSTOMER ) );
 		$this->assertSame( array( WebhookReadingKind::Ignored, 'unhandled_type', '9e1b2c44-7a0f-4d6e-8f21-3c5d6e7f8a90' ), array( $customer->kind, $customer->reason, $customer->eventId ) );
+	}
+
+	/**
+	 * Tests that a capture's event records no capture, whatever amount it carries or none: the store learns a capture from the answer to its own request.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_a_capture_event_records_no_capture_whatever_amount_it_carries(): void {
+		$capture = array( 'eventType' => 'net.authorize.payment.priorAuthCapture.created' );
+		$bodies  = array(
+			'the authorized amount' => TestDeliveries::changed( TestDeliveries::AUTHORIZATION, $capture ),
+			'a part of it'          => TestDeliveries::changed( TestDeliveries::AUTHORIZATION, $capture, array( 'authAmount' => 19.99 ) ),
+			'an amount of no shape' => TestDeliveries::changed( TestDeliveries::AUTHORIZATION, $capture, array( 'authAmount' => 'twenty' ) ),
+			'no amount'             => self::withoutPayloadField( TestDeliveries::changed( TestDeliveries::AUTHORIZATION, $capture ), 'authAmount' ),
+		);
+
+		foreach ( $bodies as $case => $body ) {
+			$reading = $this->read( $body );
+
+			$this->assertSame(
+				array( WebhookReadingKind::Ignored, 'net.authorize.payment.priorAuthCapture.created', WebhookReader::CAPTURE_EVENT, TestDeliveries::AUTHORIZATION_TRANS_ID, null, null ),
+				array( $reading->kind, $reading->eventType, $reading->reason, $reading->providerIntentId, $reading->intentUuid, $reading->result ),
+				$case
+			);
+		}
+
+		$this->assertSame( array(), $this->context->anet->requests );
 	}
 
 	/**
@@ -171,6 +200,25 @@ final class WebhookReaderTest extends GatewayTestCase {
 
 			$this->assertSame( array( $first->kind, $first->eventId, $first->result?->outcome ), array( $again->kind, $again->eventId, $again->result?->outcome ), $later );
 		}
+	}
+
+	/**
+	 * Returns a delivery's body without one field of its payload.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $body  The body.
+	 * @param string $field The payload's field.
+	 * @return string The body without it.
+	 */
+	private static function withoutPayloadField( string $body, string $field ): string {
+		$decoded = (array) json_decode( $body, true );
+		$payload = (array) ( $decoded['payload'] ?? array() );
+
+		unset( $payload[ $field ] );
+		$decoded['payload'] = $payload;
+
+		return (string) json_encode( $decoded, JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION );
 	}
 
 	/**

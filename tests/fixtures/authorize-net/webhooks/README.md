@@ -19,7 +19,9 @@ own published secret when it records them.
 What waits for the first real deliveries, from a sandbox webhook pointed at an address whose raw
 requests can be read: the header's name and case; `sha512=` with upper-case digits; the key used
 as text rather than as the bytes its digits stand for; `eventDate` unchanged when a delivery is
-sent again, and how often it is; the event names; whether a capture's event carries `authAmount`;
+sent again, and how often it is; the event names; the fields of each event's payload, among them
+`authAmount`, which the gateway reads from an authorization's event and the Fraud Detection
+Suite's only (a capture's event is ignored, naming its payment, whatever amount it carries);
 whether a payload carries `invoiceNumber` or `merchantReferenceId`. To replace a fixture with a
 real delivery, keep its body byte for byte under the same name: no code changes. Until then a wrong
 guess about the key's form or the header's case would reject every real delivery while every test

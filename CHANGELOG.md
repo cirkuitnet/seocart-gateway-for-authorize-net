@@ -11,8 +11,9 @@ not.
 
 - Take card payments through Authorize.Net, with the card typed only into Authorize.Net's own
   script: authorize at checkout, then capture in full or in part, or void; refund in full, or in part
-  once Authorize.Net has settled the payment; and follow the payments Authorize.Net reports through
-  its webhook. For Authorize.Net accounts in the United States, in US dollars.
+  once Authorize.Net has settled the payment; and follow, through Authorize.Net's webhook, its
+  authorizations and its fraud filters' decisions on payments held for review. For Authorize.Net
+  accounts in the United States, in US dollars.
 
 ## [0.1.0]
 

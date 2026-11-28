@@ -20,6 +20,7 @@
 declare( strict_types=1 );
 
 use SEOCart\GatewayForAuthorizeNet\Gateway;
+use SEOCart\GatewayForAuthorizeNet\Tests\Support\Live\SandboxContext;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\StandIns;
 use SEOCart\Tests\Conformance\Payment\Tape;
 
@@ -31,6 +32,9 @@ if ( 'cli' !== PHP_SAPI ) {
 
 // The unit tests' bootstrap: SEOCart's development autoloader and this plugin's src/ and tests/.
 require dirname( __DIR__ ) . '/bootstrap.php';
+
+// The tape writes its JSON with WordPress's encoder, which a command outside WordPress stands in for.
+SandboxContext::withoutWordPress();
 
 $seocart_gateway_for_authorize_net_stand_ins = array(
 	Gateway::API_LOGIN_ID => StandIns::API_LOGIN_ID,

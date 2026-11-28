@@ -5,11 +5,12 @@
  * Usage: php tests/Support/write-stand-ins.php tests/tapes
  *
  * A recording writes the test mode's non-secret settings to the tape directory's settings.json:
- * among them the sandbox account's API login ID and public client key. Neither is a secret, but
- * neither is the repository's to publish, and no tape needs them: no recorded body holds the login
- * ID (merchantAuthentication.name is a placeholder) and no request sends the client key. So they
- * are replaced with STAND_INS, and the replay configures the gateway with those. Prints the
- * settings' names it replaced, never a value.
+ * among them the sandbox account's API login ID, and the public client key the recording was
+ * configured with, already a stand-in (AuthorizeNetSuiteDeclarations::recordingSettings()). Neither
+ * account value is a secret, but neither is the repository's to publish, and no tape needs them: no
+ * recorded body holds the login ID (merchantAuthentication.name is a placeholder) and no request
+ * sends the client key. So both are written as the stand-ins of StandIns, and the replay configures
+ * the gateway with those. Prints the settings' names it replaced, never a value.
  *
  * @package SEOCart\GatewayForAuthorizeNet
  * @since   0.2.0
@@ -19,6 +20,7 @@
 declare( strict_types=1 );
 
 use SEOCart\GatewayForAuthorizeNet\Gateway;
+use SEOCart\GatewayForAuthorizeNet\Tests\Support\StandIns;
 use SEOCart\Tests\Conformance\Payment\Tape;
 
 // phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- a command-line script's report: the settings' names.
@@ -31,8 +33,8 @@ if ( 'cli' !== PHP_SAPI ) {
 require dirname( __DIR__ ) . '/bootstrap.php';
 
 $seocart_gateway_for_authorize_net_stand_ins = array(
-	Gateway::API_LOGIN_ID => 'StandInLoginId',
-	Gateway::CLIENT_KEY   => 'StandInPublicClientKeyOfTheRecordedSandboxAccount',
+	Gateway::API_LOGIN_ID => StandIns::API_LOGIN_ID,
+	Gateway::CLIENT_KEY   => StandIns::CLIENT_KEY,
 );
 
 $seocart_gateway_for_authorize_net_directory = (string) ( $argv[1] ?? '' );

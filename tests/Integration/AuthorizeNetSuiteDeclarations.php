@@ -17,6 +17,7 @@ use SEOCart\GatewayForAuthorizeNet\AuthorizeNetCodes;
 use SEOCart\GatewayForAuthorizeNet\Gateway;
 use SEOCart\GatewayForAuthorizeNet\PaymentTokens;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\AcceptTokens;
+use SEOCart\GatewayForAuthorizeNet\Tests\Support\StandIns;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\TestDeliveries;
 use SEOCart\GatewayForAuthorizeNet\WebhookSignature;
 use SEOCart\Tests\Conformance\Payment\NotProducible;
@@ -26,6 +27,7 @@ use SEOCart\Tests\Conformance\Payment\Tape;
 
 // SEOCart's integration bootstrap autoloads this plugin's src/ alone: what the declarations need of the plugin's tests is loaded by its path.
 require_once dirname( __DIR__ ) . '/Support/AcceptTokens.php';
+require_once dirname( __DIR__ ) . '/Support/StandIns.php';
 require_once dirname( __DIR__ ) . '/Support/TestDeliveries.php';
 
 /**
@@ -121,10 +123,36 @@ trait AuthorizeNetSuiteDeclarations {
 			return $token;
 		}
 
-		$settings = $this->recordingSettings();
+		$settings = $this->sandboxSettings();
 		$nonce    = AcceptTokens::mint( (string) ( $settings[ Gateway::API_LOGIN_ID ] ?? '' ), (string) ( $settings[ Gateway::CLIENT_KEY ] ?? '' ) );
 
 		return str_replace( self::STAND_IN_NONCE, $nonce, $token );
+	}
+
+	/**
+	 * Returns the settings a recording configures the gateway with: the settings file's, the public client key aside, whose stand-in it takes (StandIns::CLIENT_KEY).
+	 *
+	 * No request the gateway sends carries the client key, which only Accept.js in the browser is
+	 * given, and SEOCart's tape scanner refuses the account's key in a tape's settings, as a field
+	 * named `client_key` reads as a credential's to it.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, int|string> The settings by name.
+	 */
+	protected function recordingSettings(): array {
+		return array( Gateway::CLIENT_KEY => StandIns::CLIENT_KEY ) + $this->sandboxSettings();
+	}
+
+	/**
+	 * Returns the sandbox account's settings as the settings file holds them, its public client key included, for Accept.js and the live tests' checks of the account.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, int|string> The settings by name.
+	 */
+	protected function sandboxSettings(): array {
+		return parent::recordingSettings();
 	}
 
 	/**
@@ -267,7 +295,7 @@ trait AuthorizeNetSuiteDeclarations {
 	}
 
 	/**
-	 * Returns a stand-in for a secret setting no recording holds.
+	 * Returns a stand-in for a secret setting no recording holds: a transaction key's of the 16 characters Authorize.Net issues, which the settings refuse a longer one than.
 	 *
 	 * @since 0.2.0
 	 *
@@ -276,7 +304,7 @@ trait AuthorizeNetSuiteDeclarations {
 	 * @return string The stand-in.
 	 */
 	protected function placeholder( string $field, Mode $mode ): string {
-		return 'conformance-' . $mode->value . '-' . str_replace( '_', '-', $field );
+		return 'conformance-' . $mode->value . ( Gateway::TRANSACTION_KEY === $field ? '' : '-' . str_replace( '_', '-', $field ) );
 	}
 
 	/**

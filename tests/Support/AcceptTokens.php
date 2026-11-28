@@ -81,7 +81,7 @@ final class AcceptTokens {
 			array(
 				0 => array( 'pipe', 'r' ),
 				1 => array( 'pipe', 'w' ),
-				2 => array( 'file', '/dev/null', 'w' ),
+				2 => array( 'null' ),
 			),
 			$pipes
 		);

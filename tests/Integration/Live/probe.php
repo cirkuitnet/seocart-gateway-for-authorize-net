@@ -260,6 +260,24 @@ function probe_note( string $runList, string $id, string $uuid ): void {
 	}
 }
 
+// A stop part way, an exception of any kind, is reported by its class and the gateway's own words alone (a trace could
+// quote a request's body), and what the run made is voided before the script ends.
+set_exception_handler(
+	static function ( \Throwable $failed ) use ( $api, &$made ): void {
+		probe_say( 'stop', get_class( $failed ) . ': ' . $failed->getMessage() );
+
+		foreach ( $made as $name => $id ) {
+			try {
+				probe_say( "void {$name} (clean-up)", probe_transaction( $api, $api->void( $id, probe_uuid() . ':cleanup' ), '', $id ) );
+			} catch ( \Throwable $unvoided ) {
+				probe_say( "void {$name} (clean-up)", 'not voided: ' . get_class( $unvoided ) );
+			}
+		}
+
+		exit( 1 );
+	}
+);
+
 // f: Accept.js on an http page of 127.0.0.1, then on an https one.
 $origin = 'http';
 $first  = probe_token( $settings, 'http', 'N1' );

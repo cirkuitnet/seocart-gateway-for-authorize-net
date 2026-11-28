@@ -22,7 +22,8 @@ use SEOCart\Support\Money;
 
 /**
  * The invoice number is the order's number, at most its last 10 characters, `-`, a letter and the
- * first 8 hexadecimal digits of the key's uuid: at most 20 characters, unique per key, the letter
+ * last 8 hexadecimal digits of the key's uuid, its random end: at most 20 characters, unique per key
+ * even for two keys made in the same minute, whose version 7 uuids begin alike, the letter
  * keeping digits from running into a card number. A refund's copies the payment's order part. The
  * description names the uuid, and only a transaction whose description is the store's own for the
  * intent is the store's.
@@ -42,7 +43,7 @@ final class ReferencesTest extends TestCase {
 	 *
 	 * @var string
 	 */
-	private const INTENT = '0199c0de-0000-7000-8000-00000000a001';
+	private const INTENT = '0199c0de-4d7b-7a3c-9e2b-3c4d5e6fa001';
 
 	/**
 	 * Tests the invoice number of two attempts of one order, and its length.
@@ -51,14 +52,14 @@ final class ReferencesTest extends TestCase {
 	 */
 	public function test_the_invoice_number_is_unique_per_key(): void {
 		$first  = References::paymentOrder( self::request( self::INTENT, '000001' ) );
-		$second = References::paymentOrder( self::request( '7a3be9f0-0000-7000-8000-00000000a002', '000001' ) );
+		$second = References::paymentOrder( self::request( '0199c0de-4d7b-7f00-8a11-0b1c2d3e7a3b', '000001' ) );
 		$long   = References::paymentOrder( self::request( self::INTENT, 'SC-2026-0000123456' ) );
 
-		$this->assertSame( '000001-a0199c0de', $first['invoiceNumber'] );
-		$this->assertSame( '000001-a7a3be9f0', $second['invoiceNumber'] );
-		$this->assertSame( '0000123456-a0199c0de', $long['invoiceNumber'] );
+		$this->assertSame( '000001-a5e6fa001', $first['invoiceNumber'] );
+		$this->assertSame( '000001-a2d3e7a3b', $second['invoiceNumber'] );
+		$this->assertSame( '0000123456-a5e6fa001', $long['invoiceNumber'] );
 		$this->assertSame( 20, strlen( $long['invoiceNumber'] ) );
-		$this->assertSame( '-a0199c0de', References::paymentOrder( self::request( self::INTENT, '' ) )['invoiceNumber'] );
+		$this->assertSame( '-a5e6fa001', References::paymentOrder( self::request( self::INTENT, '' ) )['invoiceNumber'] );
 		$this->assertSame( 'Order 000001 ' . self::INTENT, $first['description'] );
 	}
 
@@ -68,12 +69,12 @@ final class ReferencesTest extends TestCase {
 	 * @since 0.2.0
 	 */
 	public function test_a_refunds_invoice_number_copies_the_payments_order_part(): void {
-		$refund = new GatewayRefund( self::INTENT, '120012345678', Money::of( 100, Currency::of( 'USD' ) ), '9f00ab12-0000-7000-8000-00000000b001', Mode::Test );
+		$refund = new GatewayRefund( self::INTENT, '120012345678', Money::of( 100, Currency::of( 'USD' ) ), '0199c0de-4d7b-7b00-9c00-0000f00db001', Mode::Test );
 
-		$this->assertSame( '000001-r9f00ab12', References::refundOrder( $refund, '000001-a0199c0de' )['invoiceNumber'] );
-		$this->assertSame( '-r9f00ab12', References::refundOrder( $refund, 'made-by-a-person' )['invoiceNumber'] );
-		$this->assertSame( '-r9f00ab12', References::refundOrder( $refund, null )['invoiceNumber'] );
-		$this->assertSame( 'Refund 9f00ab12-0000-7000-8000-00000000b001 of ' . self::INTENT, References::refundOrder( $refund, null )['description'] );
+		$this->assertSame( '000001-rf00db001', References::refundOrder( $refund, '000001-a5e6fa001' )['invoiceNumber'] );
+		$this->assertSame( '-rf00db001', References::refundOrder( $refund, 'made-by-a-person' )['invoiceNumber'] );
+		$this->assertSame( '-rf00db001', References::refundOrder( $refund, null )['invoiceNumber'] );
+		$this->assertSame( 'Refund 0199c0de-4d7b-7b00-9c00-0000f00db001 of ' . self::INTENT, References::refundOrder( $refund, null )['description'] );
 	}
 
 	/**

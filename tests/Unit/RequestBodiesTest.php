@@ -187,7 +187,7 @@ final class RequestBodiesTest extends TestCase {
 			),
 			$refund['payment']
 		);
-		$this->assertSame( '000001-r0199c0de', $refund['order']['invoiceNumber'] );
+		$this->assertSame( '000001-r0000b001', $refund['order']['invoiceNumber'] );
 		$this->assertSame( 'Refund 0199c0de-0000-7000-8000-00000000b001 of ' . self::INTENT, $refund['order']['description'] );
 		$this->assertSame(
 			array(

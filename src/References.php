@@ -31,8 +31,9 @@ use SEOCart\Contracts\Payment\PaymentRequest;
  *   and the intent's (`Refund <uuid> of <uuid>`), and Authorize.Net stores it, so a transaction
  *   read back is the store's only when its description is (ownTransaction(), ownRefund());
  * - the order's invoice number carries the order's number, at most its last 10 characters, then
- *   `-`, a letter (`a` for an authorization, `r` for a refund) and the first 8 hexadecimal digits of
- *   the key's uuid: unique per key, so Authorize.Net's duplicate window refuses the same
+ *   `-`, a letter (`a` for an authorization, `r` for a refund) and the last 8 hexadecimal digits of
+ *   the key's uuid, its random end (a version 7 uuid begins with the time it was made, which every
+ *   key of the same minute shares): unique per key, so Authorize.Net's duplicate window refuses the same
  *   authorization or refund sent twice and lets a new attempt of the same order through, and listed
  *   with every unsettled transaction, so a transaction whose id was lost can be found (suffix()).
  *
@@ -151,7 +152,7 @@ final class References {
 	}
 
 	/**
-	 * Returns what ends the invoice number of a key: `-`, the letter, and the first 8 hexadecimal digits of the key's uuid.
+	 * Returns what ends the invoice number of a key: `-`, the letter, and the last 8 hexadecimal digits of the key's uuid, its random end.
 	 *
 	 * @since 0.2.0
 	 *
@@ -160,7 +161,7 @@ final class References {
 	 * @return string The suffix, such as `-a1b2c3d4e`.
 	 */
 	public static function suffix( string $letter, string $uuid ): string {
-		return '-' . $letter . substr( strtolower( $uuid ), 0, 8 );
+		return '-' . $letter . substr( strtolower( $uuid ), -8 );
 	}
 
 	/**

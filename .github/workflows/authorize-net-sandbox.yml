@@ -1,0 +1,305 @@
+# Proves the adapter against Authorize.Net's sandbox with the repository's sandbox secrets: the
+# conformance suite with every request sent to Authorize.Net; the payments part: the account, a
+# decline, the same authorization sent twice, a payment found by the search and one never sent, the
+# amount read back and another currency refused; the settled-refunds part: payments an earlier run
+# left to settle refunded in parts, and two more left to settle for the next run; and the webhook
+# part: the account's webhook and the run's notification read by the gateway. Started by hand or
+# weekly, never by a pull request or a push, so it is never a check a merge waits for: a
+# provider's outage must not block one.
+#
+# SEOCart's extension workflow (extension-ci.yml) takes no secrets, so each job here repeats its
+# checkouts: the extension, and SEOCart beside it at the commit chosen as that workflow chooses it
+# (core-ref on these events, else the pin read from ext/seocart-core.env when the job runs),
+# written once below as YAML anchors with the MySQL service. Each job then sets up with SEOCart's
+# action (./seocart/.github/actions/extension-live-setup), which installs everything the job needs,
+# the browser that has Accept.js make each payment's token among it, before its settings step. The
+# steps that are no provider's are SEOCart's, seocart/bin/ci/extension-live.sh, read from this
+# plugin's tests/live.php; Authorize.Net's own are bin/ci/authorize-net-sandbox.sh.
+#
+# Each secret reaches only the steps that need it, through their env. The tests read the
+# credentials from one file, readable by its owner alone, in the runner's temporary directory,
+# outside the checkout; it is never uploaded, and every job removes it at its end. Nothing is
+# committed, pushed or uploaded: a run against Authorize.Net writes its recordings on the runner
+# only, and the browser takes no trace, video or screenshot. A job writes the settings file only
+# once it has installed and built everything it needs. Every job voids what it left unsettled at
+# Authorize.Net but the two payments the settled-refunds part leaves to settle, and no job creates,
+# changes or removes a webhook, a key or a setting of the account. The part tests/live.php states
+# as optional runs nothing without the secret it names, and says why; the other parts run.
+
+name: Authorize.Net sandbox
+
+on:
+    schedule:
+        # Weekly, off the hour. A scheduled run takes the inputs' defaults.
+        - cron: '23 6 * * 3'
+    workflow_dispatch:
+        inputs:
+            core-ref:
+                description: 'The SEOCart commit to test against: empty for the one ext/seocart-core.env pins, a full commit SHA, or main.'
+                type: string
+                default: ''
+            parts:
+                description: 'The parts to run.'
+                type: choice
+                options:
+                    - all
+                    - conformance
+                    - payments
+                    - settled-refunds
+                    - webhooks
+                default: all
+
+permissions:
+    contents: read
+
+# The sandbox account is shared: one run uses it at a time, and none is cancelled halfway, which
+# would leave its authorizations held at Authorize.Net.
+concurrency:
+    group: authorize-net-sandbox
+    cancel-in-progress: false
+
+env:
+    # The WordPress the integration jobs install, as SEOCart's extension workflow does.
+    WORDPRESS_VERSION: '7.1'
+    # Throwaway values for the MySQL service container, as SEOCart's extension workflow has
+    # them: the container lives for one job and is reachable from nowhere else.
+    SEOCART_CI_DB_HOST: '127.0.0.1:3306'
+    SEOCART_CI_DB_USER: root
+    SEOCART_CI_DB_PASSWORD: ci-throwaway
+    SEOCART_CI_DB_NAME: seocart_tests
+
+jobs:
+    live-conformance:
+        if: github.repository == 'cirkuitnet/seocart-gateway-for-authorize-net' && contains(fromJSON('["all", "conformance"]'), inputs.parts || 'all')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        outputs:
+            ext-head: ${{ steps.heads.outputs.ext-head }}
+            core-head: ${{ steps.heads.outputs.core-head }}
+            nonce: ${{ steps.run.outputs.nonce }}
+            tests: ${{ steps.run.outputs.tests }}
+            assertions: ${{ steps.run.outputs.assertions }}
+            skipped: ${{ steps.run.outputs.skipped }}
+            skip-set: ${{ steps.run.outputs.skip-set }}
+        services:
+            mysql: &mysql
+                image: mysql:8.4
+                env:
+                    MYSQL_ROOT_PASSWORD: ${{ env.SEOCART_CI_DB_PASSWORD }}
+                    MYSQL_DATABASE: ${{ env.SEOCART_CI_DB_NAME }}
+                ports:
+                    - 3306:3306
+                # --host forces TCP: while the image initialises, MySQL listens on its socket
+                # only, so the container turns healthy when the real server accepts connections.
+                options: >-
+                    --health-cmd="mysqladmin ping --host=127.0.0.1 --silent"
+                    --health-interval=5s
+                    --health-timeout=5s
+                    --health-retries=24
+        steps:
+            - &checkout-extension
+              name: Check out the extension
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  path: ext
+                  persist-credentials: false
+
+            # Before any set-up: a missing secret fails the job at once, naming the secret.
+            - &check-secrets
+              name: Check the sandbox secrets
+              run: sh ext/bin/ci/authorize-net-sandbox.sh check-secrets
+              env:
+                  AUTHORIZE_NET_API_KEY: ${{ secrets.AUTHORIZE_NET_API_KEY }}
+                  AUTHORIZE_NET_TRANSACTION_KEY: ${{ secrets.AUTHORIZE_NET_TRANSACTION_KEY }}
+
+            # As SEOCart's extension workflow chooses it: core-ref on a schedule or a dispatch,
+            # else the one line SEOCART_CORE_REF=<40 hex> of ext/seocart-core.env, read now, so
+            # bin/dev/bump-core.sh moves this workflow's SEOCart with the pin.
+            - &choose-core
+              name: Choose the SEOCart commit
+              id: core
+              run: |
+                  if [ -n "$CORE_REF" ]; then
+                      case $GITHUB_EVENT_NAME in
+                          schedule | workflow_dispatch) ;;
+                          *)
+                              echo "::error::core-ref is refused on a $GITHUB_EVENT_NAME run: only a schedule or workflow_dispatch run may pass core-ref."
+                              exit 1
+                              ;;
+                      esac
+                  fi
+                  ref=${CORE_REF:-$(sed -n 's/^SEOCART_CORE_REF=\([0-9a-f]\{40\}\)$/\1/p' ext/seocart-core.env)}
+                  case $ref in
+                      main) ;;
+                      *[!0-9a-f]* | '') ref='' ;;
+                      *) [ "${#ref}" -eq 40 ] || ref='' ;;
+                  esac
+                  if [ -z "$ref" ]; then
+                      echo "::error::No SEOCart commit to test against: ext/seocart-core.env must hold the line SEOCART_CORE_REF=<40 hexadecimal digits>, and core-ref may only be a commit like it or main."
+                      exit 1
+                  fi
+                  echo "ref=$ref" >>"$GITHUB_OUTPUT"
+              env:
+                  CORE_REF: ${{ inputs.core-ref }}
+
+            - &checkout-core
+              name: Check out SEOCart beside the extension
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  repository: cirkuitnet/seocart
+                  ref: ${{ steps.core.outputs.ref }}
+                  path: seocart
+                  persist-credentials: false
+
+            - &heads
+              name: Note the commits under test
+              id: heads
+              run: sh seocart/bin/ci/extension-live.sh heads ext
+
+            # Accept.js makes each payment's token in a browser, so every job sets the browser up.
+            - &setup
+              name: Set up PHP, Composer, WordPress, Node.js, the browser script's dependencies and Chromium
+              uses: ./seocart/.github/actions/extension-live-setup
+              with:
+                  browser: 'true'
+
+            # Written last, just before the tests that read it.
+            - &settings
+              name: Write the sandbox settings file
+              run: sh ext/bin/ci/authorize-net-sandbox.sh settings
+              env:
+                  AUTHORIZE_NET_API_KEY: ${{ secrets.AUTHORIZE_NET_API_KEY }}
+                  AUTHORIZE_NET_TRANSACTION_KEY: ${{ secrets.AUTHORIZE_NET_TRANSACTION_KEY }}
+                  AUTHORIZE_NET_SIGNATURE_KEY: ${{ secrets.AUTHORIZE_NET_SIGNATURE_KEY }}
+
+            # The suite as the replay runs it, every request sent to Authorize.Net: the tests and the
+            # skips tests/live.php states, and no other. The transactions it makes are read from the
+            # tapes it records onto the run list, which the cleanup works from.
+            - name: Run the conformance suite against Authorize.Net's sandbox
+              id: run
+              run: sh seocart/bin/ci/extension-live.sh conformance ext
+
+            - &cleanup
+              name: Void at Authorize.Net what the run left unsettled, and remove the settings file
+              if: always()
+              run: sh ext/bin/ci/authorize-net-sandbox.sh cleanup
+
+    payments:
+        if: github.repository == 'cirkuitnet/seocart-gateway-for-authorize-net' && contains(fromJSON('["all", "payments"]'), inputs.parts || 'all')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        outputs:
+            ext-head: ${{ steps.heads.outputs.ext-head }}
+            core-head: ${{ steps.heads.outputs.core-head }}
+            tests: ${{ steps.run.outputs.tests }}
+            assertions: ${{ steps.run.outputs.assertions }}
+            skipped: ${{ steps.run.outputs.skipped }}
+            listed-after: ${{ steps.run.outputs.listed-after }}
+        services:
+            mysql: *mysql
+        steps:
+            - *checkout-extension
+            - *check-secrets
+            - *choose-core
+            - *checkout-core
+            - *heads
+            - *setup
+            - *settings
+
+            # The account; a decline; the same authorization sent twice; a payment found by the search
+            # and one never sent; the amount read back; another currency refused.
+            - name: Run the payment tests against Authorize.Net's sandbox
+              id: run
+              run: sh seocart/bin/ci/extension-live.sh live ext payments
+
+            - *cleanup
+
+    settled-refunds:
+        if: github.repository == 'cirkuitnet/seocart-gateway-for-authorize-net' && contains(fromJSON('["all", "settled-refunds"]'), inputs.parts || 'all')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        outputs:
+            ext-head: ${{ steps.heads.outputs.ext-head }}
+            core-head: ${{ steps.heads.outputs.core-head }}
+            tests: ${{ steps.run.outputs.tests }}
+            assertions: ${{ steps.run.outputs.assertions }}
+            skipped: ${{ steps.run.outputs.skipped }}
+            settled: ${{ steps.run.outputs.settled }}
+            planted: ${{ steps.run.outputs.planted }}
+        services:
+            mysql: *mysql
+        steps:
+            - *checkout-extension
+            - *check-secrets
+            - *choose-core
+            - *checkout-core
+            - *heads
+            - *setup
+            - *settings
+
+            # Payments an earlier run left to settle refunded in two parts and more than is left
+            # declined; two captured payments left to settle for the next run, on no run list.
+            - name: Run the settled refunds against Authorize.Net's sandbox
+              id: run
+              run: sh seocart/bin/ci/extension-live.sh live ext settled-refunds
+
+            - *cleanup
+
+    webhooks:
+        if: github.repository == 'cirkuitnet/seocart-gateway-for-authorize-net' && contains(fromJSON('["all", "webhooks"]'), inputs.parts || 'all')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        outputs:
+            ext-head: ${{ steps.heads.outputs.ext-head }}
+            core-head: ${{ steps.heads.outputs.core-head }}
+            signature-key: ${{ steps.signature.outputs.signature-key }}
+            tests: ${{ steps.run.outputs.tests }}
+            assertions: ${{ steps.run.outputs.assertions }}
+            skipped: ${{ steps.run.outputs.skipped }}
+            events: ${{ steps.run.outputs.events }}
+        services:
+            mysql: *mysql
+        steps:
+            - *checkout-extension
+            - *check-secrets
+            - *choose-core
+            - *checkout-core
+
+            # Whether the repository holds the account's Signature Key, never the key itself: without
+            # it the part runs nothing, says why, and the other parts run.
+            - name: Check the Signature Key
+              id: signature
+              run: sh seocart/bin/ci/extension-live.sh optional ext webhooks
+              env:
+                  AUTHORIZE_NET_SIGNATURE_KEY: ${{ secrets.AUTHORIZE_NET_SIGNATURE_KEY }}
+
+            - *heads
+            - *setup
+            - *settings
+
+            # The account's webhook listed with its events, and the run's notification read back and
+            # read by the gateway, read only. Skipped, with the reason the step above printed, while
+            # the repository has no Signature Key.
+            - name: Run the webhook tests against Authorize.Net's sandbox
+              id: run
+              if: steps.signature.outputs.signature-key == 'present'
+              run: sh seocart/bin/ci/extension-live.sh live ext webhooks
+
+            - *cleanup
+
+    verdict:
+        needs: [live-conformance, payments, settled-refunds, webhooks]
+        if: always() && github.repository == 'cirkuitnet/seocart-gateway-for-authorize-net'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        steps:
+            - *checkout-extension
+            - *choose-core
+            - *checkout-core
+
+            # PHP from the runner's image: the verdict reads only the jobs' results and outputs.
+            - name: Judge the run
+              run: sh seocart/bin/ci/extension-live.sh verdict ext
+              env:
+                  SEOCART_LIVE_NEEDS: ${{ toJSON(needs) }}
+                  SEOCART_LIVE_PARTS: ${{ inputs.parts || 'all' }}

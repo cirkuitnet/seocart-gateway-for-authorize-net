@@ -11,10 +11,12 @@ declare( strict_types=1 );
 
 namespace SEOCart\GatewayForAuthorizeNet\Tests\Integration\Live;
 
+use SEOCart\Contracts\OutboundRequest;
 use SEOCart\Contracts\Payment\Mode;
 use SEOCart\GatewayForAuthorizeNet\ApiAnswer;
 use SEOCart\GatewayForAuthorizeNet\AuthorizeNetApi;
-use SEOCart\GatewayForAuthorizeNet\Requests;
+use SEOCart\GatewayForAuthorizeNet\Gateway;
+use SEOCart\GatewayForAuthorizeNet\RequestBodies;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\Live\SandboxContext;
 
 /**
@@ -118,7 +120,7 @@ final class AuthorizeNetTestApi {
 	 * @return ApiAnswer The answer.
 	 */
 	public function details( string $transId ): ApiAnswer {
-		return $this->send( 'getTransactionDetailsRequest', Requests::details( $transId ) );
+		return $this->send( 'getTransactionDetailsRequest', RequestBodies::details( $transId ) );
 	}
 
 	/**
@@ -131,7 +133,7 @@ final class AuthorizeNetTestApi {
 	 * @return ApiAnswer The answer.
 	 */
 	public function unsettled( int $page, int $limit = 1000 ): ApiAnswer {
-		return $this->send( 'getUnsettledTransactionListRequest', Requests::unsettled( $page, $limit ) );
+		return $this->send( 'getUnsettledTransactionListRequest', RequestBodies::unsettled( $page, $limit ) );
 	}
 
 	/**
@@ -144,7 +146,45 @@ final class AuthorizeNetTestApi {
 	 * @return ApiAnswer The answer.
 	 */
 	public function void( string $transId, string $key ): ApiAnswer {
-		return $this->send( 'createTransactionRequest', Requests::void( $transId, $key ) );
+		return $this->send( 'createTransactionRequest', RequestBodies::void( $transId, $key ) );
+	}
+
+	/**
+	 * Reads a resource of Authorize.Net's Webhooks API in the sandbox, such as `webhooks` or `notifications/<id>`, with the test mode's login ID and transaction key as its HTTP Basic credentials.
+	 *
+	 * The Webhooks API is a REST API of its own beside the one the gateway calls, on the same host;
+	 * only the live tests read it, and they read it alone: nothing here creates, changes or removes a
+	 * webhook.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws \RuntimeException When Authorize.Net answered no JSON with HTTP 200.
+	 *
+	 * @param string $path The resource, after `/rest/v1/`.
+	 * @return array<mixed> The answer, decoded.
+	 */
+	public function rest( string $path ): array {
+		$settings    = $this->context->settings( Mode::Test );
+		$credentials = (string) $settings->value( Gateway::API_LOGIN_ID ) . ':' . $settings->secret( Gateway::TRANSACTION_KEY );
+		$response    = $this->context->http()->send(
+			new OutboundRequest(
+				Gateway::apiHostId( Mode::Test ),
+				'GET',
+				Gateway::apiBase( Mode::Test ) . 'rest/v1/' . $path,
+				array(
+					'Authorization' => 'Basic ' . base64_encode( $credentials ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic credentials are base64 by definition.
+					'Accept'        => 'application/json',
+				)
+			)
+		);
+		$body        = str_starts_with( $response->body, ApiAnswer::BYTE_ORDER_MARK ) ? substr( $response->body, strlen( ApiAnswer::BYTE_ORDER_MARK ) ) : $response->body;
+		$decoded     = json_decode( $body, true );
+
+		if ( 200 !== $response->status || ! is_array( $decoded ) ) {
+			throw new \RuntimeException( sprintf( 'Authorize.Net\'s Webhooks API answered HTTP %d with no JSON the tests read.', $response->status ) );
+		}
+
+		return $decoded;
 	}
 
 	/**
@@ -179,7 +219,7 @@ final class AuthorizeNetTestApi {
 	public function batchTransactions( string $batchId, int $page ): ApiAnswer {
 		return $this->send(
 			'getTransactionListRequest',
-			array( 'batchId' => $batchId ) + Requests::unsettled( $page, 1000 )
+			array( 'batchId' => $batchId ) + RequestBodies::unsettled( $page, 1000 )
 		);
 	}
 }

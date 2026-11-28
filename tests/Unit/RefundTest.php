@@ -101,6 +101,7 @@ final class RefundTest extends GatewayTestCase {
 			'approved with no id'      => array( Answers::transaction( '1', '1', '0', self::REFUND ), null ),
 			'approved, the payment'    => array( Answers::transaction( '1', '1', Answers::TRANS_ID, self::REFUND ), null ),
 			'approved, another key'    => array( Answers::transaction( '1', '1', Answers::OTHER_ID, self::INTENT ), null ),
+			'54, another key'          => array( Answers::transaction( '3', '54', '0', self::INTENT ), null ),
 		);
 	}
 

@@ -139,12 +139,30 @@ final class AuthorizeTest extends GatewayTestCase {
 	 * @since 0.2.0
 	 */
 	public function test_a_duplicate_is_never_a_decline(): void {
-		$this->context->anet->answer( FakeAuthorizeNet::AUTHORIZE, Answers::transaction( '3', AuthorizeNetCodes::DUPLICATE, '0', self::INTENT ) );
+		foreach ( array( self::INTENT, null ) as $echo ) {
+			$this->context->anet->answer( FakeAuthorizeNet::AUTHORIZE, Answers::transaction( '3', AuthorizeNetCodes::DUPLICATE, '0', $echo ) );
 
-		$this->unavailable( fn() => $this->gateway->authorize( $this->payment() ) );
+			$this->unavailable( fn() => $this->gateway->authorize( $this->payment() ) );
+		}
 
-		$this->assertContains( 'authorize_net.duplicate', $this->context->log->codes() );
-		$this->assertCount( 1, $this->context->anet->requests );
+		$this->assertSame( array( 'authorize_net.duplicate', 'authorize_net.duplicate' ), array_values( array_intersect( $this->context->log->codes(), array( 'authorize_net.duplicate', 'authorize_net.foreign_answer' ) ) ) );
+		$this->assertCount( 2, $this->context->anet->requests );
+	}
+
+	/**
+	 * Tests a decline that echoes another request's key, or none: it is not this request's, so it is no answer.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_a_decline_of_another_request_is_no_answer(): void {
+		foreach ( array( self::REFUND, null ) as $echo ) {
+			$this->context->anet->answer( FakeAuthorizeNet::AUTHORIZE, Answers::transaction( '2', '2', Answers::TRANS_ID, $echo ) );
+
+			$this->unavailable( fn() => $this->gateway->authorize( $this->payment() ) );
+		}
+
+		$this->assertSame( 'error', $this->context->log->levelOf( 'authorize_net.foreign_answer' ) );
+		$this->assertNotContains( 'authorize_net.declined', $this->context->log->codes() );
 	}
 
 	/**
@@ -207,7 +225,8 @@ final class AuthorizeTest extends GatewayTestCase {
 
 		$this->unavailable( fn() => $this->gateway->authorize( $this->payment() ) );
 
-		$this->assertContains( 'authorize_net.no_transaction', $this->context->log->codes() );
+		$this->assertSame( 'warning', $this->context->log->levelOf( 'authorize_net.not_approved' ) );
+		$this->assertNotContains( 'authorize_net.declined', $this->context->log->codes() );
 	}
 
 	/**

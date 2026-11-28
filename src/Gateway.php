@@ -352,13 +352,13 @@ final class Gateway implements PaymentGateway {
 			$this->unavailable( 'authorize', $request->mode, $request->intentUuid, 'authorize_net.account_in_test_mode', 'The Authorize.Net account is in Test Mode: it approves every payment and holds nothing, so no order is accepted on it.', true );
 		}
 
-		$this->requireOwnAnswer( 'authorize', $request->mode, $request->intentUuid, $answer, $request->idempotencyKey() );
-
 		$transId = $answer->transId();
 
 		if ( null === $transId || ! in_array( $answer->responseCode(), array( AuthorizeNetCodes::APPROVED, AuthorizeNetCodes::HELD_FOR_REVIEW ), true ) ) {
-			return $this->refusal( Operation::Authorize, 'authorize', $request->mode, $request->intentUuid, $request->amount, $answer, AuthorizeNetCodes::DECLINES );
+			return $this->refusal( Operation::Authorize, 'authorize', $request->mode, $request->intentUuid, $request->amount, $answer, $request->idempotencyKey(), AuthorizeNetCodes::DECLINES );
 		}
+
+		$this->requireOwnAnswer( 'authorize', $request->mode, $request->intentUuid, $answer, $request->idempotencyKey() );
 
 		if ( AuthorizeNetCodes::HELD_FOR_REVIEW === $answer->responseCode() ) {
 			return $this->mapped( 'authorize', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::pending( $request->intentUuid, $request->amount, $transId ) );
@@ -635,9 +635,7 @@ final class Gateway implements PaymentGateway {
 			return $this->mapped( 'refund', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::refunded( $request, $request->amount, $refundId, $transId ) );
 		}
 
-		$this->requireOwnAnswer( 'refund', $request->mode, $request->intentUuid, $answer, $request->idempotencyKey() );
-
-		return $this->refusal( Operation::Refund, 'refund', $request->mode, $request->intentUuid, $request->amount, $answer, AuthorizeNetCodes::REFUND_DECLINES );
+		return $this->refusal( Operation::Refund, 'refund', $request->mode, $request->intentUuid, $request->amount, $answer, $request->idempotencyKey(), AuthorizeNetCodes::REFUND_DECLINES );
 	}
 
 	/**
@@ -695,12 +693,14 @@ final class Gateway implements PaymentGateway {
 	/**
 	 * Answers a transaction Authorize.Net did not approve, by its reason: a reason the operation lists as a decline is declined with the gateway's word; anything else is no answer.
 	 *
-	 * A duplicate says Authorize.Net holds the same request already, never a decline. A reason of the
-	 * merchant's own configuration is logged as an error, so SEOCart's doctor shows it.
+	 * A decline is taken only from an answer that echoes the request's key (requireOwnAnswer()). A
+	 * duplicate says Authorize.Net holds the same request already, never a decline. A reason of the
+	 * merchant's own configuration is logged as an error, so SEOCart's doctor shows it. Neither acts
+	 * on the answer, so neither needs its echo.
 	 *
 	 * @since 0.2.0
 	 *
-	 * @throws GatewayUnavailable For every reason that is not a decline.
+	 * @throws GatewayUnavailable For every reason that is not a decline, and for a decline that is not this request's.
 	 *
 	 * @param Operation          $kind       The operation answered.
 	 * @param string             $operation  The operation, for the log.
@@ -708,14 +708,17 @@ final class Gateway implements PaymentGateway {
 	 * @param string             $intentUuid The intent.
 	 * @param Money              $amount     The amount asked.
 	 * @param ApiAnswer          $answer     The answer.
+	 * @param string             $key        The request's key.
 	 * @param array<int, string> $declines   The reasons that are declines of the operation, with their words.
 	 * @return GatewayResult The decline.
 	 */
-	private function refusal( Operation $kind, string $operation, Mode $mode, string $intentUuid, Money $amount, ApiAnswer $answer, array $declines ): GatewayResult {
+	private function refusal( Operation $kind, string $operation, Mode $mode, string $intentUuid, Money $amount, ApiAnswer $answer, string $key, array $declines ): GatewayResult {
 		$reason = $answer->reasonCode();
 		$word   = in_array( $answer->responseCode(), array( '2', '3' ), true ) ? AuthorizeNetCodes::declineWord( $reason, $declines ) : null;
 
 		if ( null !== $word ) {
+			$this->requireOwnAnswer( $operation, $mode, $intentUuid, $answer, $key );
+
 			return $this->declined( $operation, Results::declined( $kind, $intentUuid, $amount, $answer->transId(), $word ) );
 		}
 

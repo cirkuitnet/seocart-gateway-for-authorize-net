@@ -44,10 +44,14 @@ require_once __DIR__ . '/AuthorizeNetTestApi.php';
  * The live tests' base: SEOCart's conformance harness recording against Authorize.Net's sandbox, a client of the tests' own for what they check at Authorize.Net, and Accept.js for each payment's token.
  *
  * Every request the gateway sends goes to the sandbox through SEOCart's own client and the
- * recording transport, which writes its tapes to a directory of the run's own, never kept. Every
- * transaction a test makes goes on the run list, so the job's clean-up voids what it left
- * unsettled, unless the test leaves it to settle on purpose. A live test never skips: without the
- * recording's settings it fails, saying how it runs.
+ * recording transport, which writes its tapes to a directory of the run's own, never kept. Each
+ * test begins a scenario of its own, so the store's ids are seeded by the test and the run's nonce,
+ * which SEOCart's live step makes fresh for every run: a placement's intent, and with it its
+ * invoice number, is new in every run, so Authorize.Net never refuses it as a duplicate of an
+ * earlier run's, whose card, amount and address are the same. Every transaction a test makes goes
+ * on the run list, so the job's clean-up voids what it left unsettled, unless the test leaves it to
+ * settle on purpose. A live test never skips: without the recording's settings or a nonce it
+ * fails, saying how it runs.
  *
  * @since 0.2.0
  */
@@ -117,7 +121,13 @@ abstract class LiveAuthorizeNetCase extends ConformanceHarness {
 	}
 
 	/**
-	 * Refuses to run without the recording's settings, then builds the plugin with every request of the gateway sent to Authorize.Net's sandbox.
+	 * Refuses to run without the recording's settings and a nonce, then builds the plugin with every request of the gateway sent to Authorize.Net's sandbox, and begins the test's scenario.
+	 *
+	 * The scenario's ids are seeded by the test and the run's nonce (begin()). Seeded by the
+	 * class's name alone, as the harness seeds them until a scenario begins, every run would
+	 * place its order under the same intent, and so the same invoice number, and Authorize.Net
+	 * refuses a payment of the same card, amount, address and invoice number as a duplicate for
+	 * up to the eight hours of its window, after a declined one too (reason 11).
 	 *
 	 * @since 0.2.0
 	 */
@@ -126,12 +136,18 @@ abstract class LiveAuthorizeNetCase extends ConformanceHarness {
 			self::fail( sprintf( 'The live tests send every request to Authorize.Net\'s sandbox: run them with %1$s=%2$s and the sandbox\'s settings in a file %3$s names, as bin/ci/authorize-net-sandbox.sh does.', RecordingTransport::ENVIRONMENT, RecordingTransport::RECORD, ConformanceHarness::SETTINGS_FILE ) );
 		}
 
+		if ( '' === $this->recordingNonce() ) {
+			self::fail( sprintf( 'The live tests seed the store\'s ids with the run\'s nonce, so that no run sends Authorize.Net a payment an earlier run sent, which it would refuse as a duplicate: run them with a nonce never used before in %s, as SEOCart\'s live step does.', ConformanceHarness::NONCE ) );
+		}
+
 		$this->anet = AuthorizeNetTestApi::fromSettingsFile( (string) getenv( ConformanceHarness::SETTINGS_FILE ) );
 
 		LiveRun::file( LiveRun::RUN_LIST );
 		LiveRun::file( LiveRun::REPORT );
 
 		parent::set_up();
+
+		$this->begin( static::class . '::' . $this->getName( false ) );
 	}
 
 	/**

@@ -1,0 +1,9 @@
+{
+	"body": "{\"notificationId\":\"5c3f7e00-1265-4e8e-abd0-a7d734163881\",\"eventType\":\"net.authorize.payment.authorization.created\",\"eventDate\":\"2026-11-15T12:00:00.0000000Z\",\"webhookId\":\"8b6e4ba2-6a45-4a52-b4b4-0d6c1a1d8e71\",\"payload\":{\"responseCode\":1,\"authCode\":\"Q4TZ7M\",\"avsResponse\":\"Y\",\"authAmount\":20.00,\"entityName\":\"transaction\",\"id\":\"120012345678\"}}",
+	"headers": {
+		"content-type": "application/json",
+		"x-anet-signature": "sha512=35AB544D61E13A05FA23BF734D16509440D741F074632CAE949FBD379FED8B8D0A7BA993ADA910878CDA6EE0C79AAA7FD8A3F43E682314E869525155BA7F3354"
+	},
+	"mode": "test",
+	"signed_at": "2026-11-15T12:00:01+00:00"
+}

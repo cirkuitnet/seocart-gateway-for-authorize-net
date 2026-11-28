@@ -1,0 +1,9 @@
+{
+	"body": "{\"notificationId\":\"9e1b2c44-7a0f-4d6e-8f21-3c5d6e7f8a90\",\"eventType\":\"net.authorize.customer.created\",\"eventDate\":\"2026-11-15T12:00:05.0000000Z\",\"webhookId\":\"8b6e4ba2-6a45-4a52-b4b4-0d6c1a1d8e71\",\"payload\":{\"paymentProfiles\":[{\"id\":\"1500000001\",\"customerType\":\"individual\"}],\"merchantCustomerId\":\"cust-0001\",\"description\":\"A customer profile\",\"entityName\":\"customerProfile\",\"id\":\"1600000001\"}}",
+	"headers": {
+		"content-type": "application/json",
+		"x-anet-signature": "sha512=09C870F6C6B287AFDC731408F6950AE63AD54866281799AEF61E5E3F850F135C16FC42DC893332ECF17E180FD130D3CE55B31F29588DDA3A9F8FCF7676535FAF"
+	},
+	"mode": "test",
+	"signed_at": "2026-11-15T12:00:01+00:00"
+}

@@ -1,0 +1,18 @@
+{
+	"request": {
+		"body": "{\"createTransactionRequest\":{\"merchantAuthentication\":{\"name\":\"{{secret:api_login}}\",\"transactionKey\":\"{{secret:transaction_key}}\"},\"transactionRequest\":{\"transactionType\":\"voidTransaction\",\"refTransId\":\"120094774854\",\"userFields\":{\"userField\":[{\"name\":\"seocart_key\",\"value\":\"a2cec759-151a-5448-b128-605b9b96ba66\"}]}}}}",
+		"headers": {
+			"content-type": "application/json"
+		},
+		"host": "apitest.authorize.net",
+		"method": "POST",
+		"path": "/xml/v1/request.api"
+	},
+	"response": {
+		"body": "﻿{\"transactionResponse\":{\"responseCode\":\"1\",\"authCode\":\"M6HZUS\",\"avsResultCode\":\"P\",\"cvvResultCode\":\"\",\"cavvResultCode\":\"\",\"transId\":\"120094774854\",\"refTransID\":\"120094774854\",\"transHash\":\"\",\"testRequest\":\"0\",\"accountNumber\":\"XXXX1111\",\"accountType\":\"Visa\",\"messages\":[{\"code\":\"1\",\"description\":\"This transaction has been approved.\"}],\"userFields\":[{\"name\":\"seocart_key\",\"value\":\"a2cec759-151a-5448-b128-605b9b96ba66\"}],\"transHashSha2\":\"\",\"SupplementalDataQualificationIndicator\":0},\"messages\":{\"resultCode\":\"Ok\",\"message\":[{\"code\":\"I00001\",\"text\":\"Successful.\"}]}}",
+		"headers": {
+			"content-type": "application/json; charset=utf-8"
+		},
+		"status": 200
+	}
+}

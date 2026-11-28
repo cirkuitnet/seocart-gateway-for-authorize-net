@@ -1,0 +1,18 @@
+{
+	"request": {
+		"body": "{\"createTransactionRequest\":{\"merchantAuthentication\":{\"name\":\"{{secret:api_login}}\",\"transactionKey\":\"{{secret:transaction_key}}\"},\"transactionRequest\":{\"transactionType\":\"authOnlyTransaction\",\"amount\":\"30.00\",\"currencyCode\":\"USD\",\"payment\":{\"opaqueData\":{\"dataDescriptor\":\"COMMON.ACCEPT.INAPP.PAYMENT\",\"dataValue\":\"{{secret:opaque_data}}\"}},\"order\":{\"invoiceNumber\":\"000002-a1c821e03\",\"description\":\"Order 000002 019b76da-a800-7294-aea5-bb641c821e03\"},\"billTo\":{\"firstName\":\"Ada\",\"lastName\":\"Lovelace\",\"address\":\"12 St James's Square\",\"city\":\"London\",\"zip\":\"SW1Y 4JH\",\"country\":\"US\"},\"transactionSettings\":{\"setting\":[{\"settingName\":\"duplicateWindow\",\"settingValue\":\"28800\"},{\"settingName\":\"allowPartialAuth\",\"settingValue\":\"false\"}]},\"userFields\":{\"userField\":[{\"name\":\"seocart_key\",\"value\":\"019b76da-a800-7294-aea5-bb641c821e03\"}]}}}}",
+		"headers": {
+			"content-type": "application/json"
+		},
+		"host": "apitest.authorize.net",
+		"method": "POST",
+		"path": "/xml/v1/request.api"
+	},
+	"response": {
+		"body": "﻿{\"transactionResponse\":{\"responseCode\":\"1\",\"authCode\":\"XFCJMQ\",\"avsResultCode\":\"Y\",\"cvvResultCode\":\"P\",\"cavvResultCode\":\"2\",\"transId\":\"120094774867\",\"refTransID\":\"\",\"transHash\":\"\",\"testRequest\":\"0\",\"accountNumber\":\"XXXX1111\",\"accountType\":\"Visa\",\"messages\":[{\"code\":\"1\",\"description\":\"This transaction has been approved.\"}],\"userFields\":[{\"name\":\"seocart_key\",\"value\":\"019b76da-a800-7294-aea5-bb641c821e03\"}],\"transHashSha2\":\"\",\"SupplementalDataQualificationIndicator\":0,\"networkTransId\":\"{{secret:network_reference}}\"},\"messages\":{\"resultCode\":\"Ok\",\"message\":[{\"code\":\"I00001\",\"text\":\"Successful.\"}]}}",
+		"headers": {
+			"content-type": "application/json; charset=utf-8"
+		},
+		"status": 200
+	}
+}

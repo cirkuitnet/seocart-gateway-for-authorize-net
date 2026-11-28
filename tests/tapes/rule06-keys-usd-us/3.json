@@ -1,0 +1,18 @@
+{
+	"request": {
+		"body": "{\"getTransactionDetailsRequest\":{\"merchantAuthentication\":{\"name\":\"{{secret:api_login}}\",\"transactionKey\":\"{{secret:transaction_key}}\"},\"transId\":\"120094774831\"}}",
+		"headers": {
+			"content-type": "application/json"
+		},
+		"host": "apitest.authorize.net",
+		"method": "POST",
+		"path": "/xml/v1/request.api"
+	},
+	"response": {
+		"body": "﻿{\"transaction\":{\"transId\":\"120094774831\",\"submitTimeUTC\":\"2026-11-28T04:38:47.227Z\",\"submitTimeLocal\":\"2026-11-27T20:38:47.227\",\"transactionType\":\"authOnlyTransaction\",\"transactionStatus\":\"capturedPendingSettlement\",\"responseCode\":1,\"responseReasonCode\":1,\"responseReasonDescription\":\"Approval\",\"authCode\":\"Y9QXB4\",\"AVSResponse\":\"Y\",\"cardCodeResponse\":\"P\",\"order\":{\"invoiceNumber\":\"000001-a9b435d9f\",\"description\":\"Order 000001 019b76da-a800-7e67-b552-27a59b435d9f\",\"discountAmount\":0.0,\"taxIsAfterDiscount\":false},\"authAmount\":30.00,\"settleAmount\":30.00,\"taxExempt\":false,\"payment\":{\"creditCard\":{\"cardNumber\":\"XXXX1111\",\"expirationDate\":\"XXXX\",\"cardType\":\"Visa\"}},\"billTo\":{\"firstName\":\"Ada\",\"lastName\":\"Lovelace\",\"address\":\"12 St James's Square\",\"city\":\"London\",\"zip\":\"SW1Y 4JH\",\"country\":\"US\"},\"recurringBilling\":false,\"customerIP\":\"152.117.94.34\",\"product\":\"Card Not Present\",\"marketType\":\"eCommerce\",\"networkTransId\":\"{{secret:network_reference}}\",\"authorizationIndicator\":\"pre\",\"tapToPhone\":false,\"debtRepaymentIndicator\":false},\"messages\":{\"resultCode\":\"Ok\",\"message\":[{\"code\":\"I00001\",\"text\":\"Successful.\"}]}}",
+		"headers": {
+			"content-type": "application/json; charset=utf-8"
+		},
+		"status": 200
+	}
+}

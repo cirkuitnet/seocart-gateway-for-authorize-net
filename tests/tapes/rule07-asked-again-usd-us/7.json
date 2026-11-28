@@ -1,0 +1,18 @@
+{
+	"request": {
+		"body": "{\"createTransactionRequest\":{\"merchantAuthentication\":{\"name\":\"{{secret:api_login}}\",\"transactionKey\":\"{{secret:transaction_key}}\"},\"transactionRequest\":{\"transactionType\":\"voidTransaction\",\"refTransId\":\"120094774837\",\"userFields\":{\"userField\":[{\"name\":\"seocart_key\",\"value\":\"019b76da-a800-76ba-9867-9e57e4ebd5ab:void\"}]}}}}",
+		"headers": {
+			"content-type": "application/json"
+		},
+		"host": "apitest.authorize.net",
+		"method": "POST",
+		"path": "/xml/v1/request.api"
+	},
+	"response": {
+		"body": "﻿{\"transactionResponse\":{\"responseCode\":\"1\",\"authCode\":\"\",\"avsResultCode\":\"P\",\"cvvResultCode\":\"\",\"cavvResultCode\":\"\",\"transId\":\"0\",\"refTransID\":\"120094774837\",\"transHash\":\"\",\"testRequest\":\"0\",\"accountNumber\":\"\",\"accountType\":\"Visa\",\"messages\":[{\"code\":\"310\",\"description\":\"This transaction has already been voided.\"}],\"userFields\":[{\"name\":\"seocart_key\",\"value\":\"019b76da-a800-76ba-9867-9e57e4ebd5ab:void\"}],\"transHashSha2\":\"\",\"SupplementalDataQualificationIndicator\":0},\"messages\":{\"resultCode\":\"Ok\",\"message\":[{\"code\":\"I00001\",\"text\":\"Successful.\"}]}}",
+		"headers": {
+			"content-type": "application/json; charset=utf-8"
+		},
+		"status": 200
+	}
+}

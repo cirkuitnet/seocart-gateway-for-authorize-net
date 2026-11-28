@@ -64,7 +64,7 @@ final class DescriptorTest extends TestCase {
 		$this->assertSame(
 			array(
 				'api_login_id'    => array( Privacy::Public, 25 ),
-				'transaction_key' => array( Privacy::Secret, 64 ),
+				'transaction_key' => array( Privacy::Secret, 16 ),
 				'client_key'      => array( Privacy::Public, 255 ),
 				'webhook_secret'  => array( Privacy::Secret, 255 ),
 				'account_country' => array( Privacy::Public, 2 ),

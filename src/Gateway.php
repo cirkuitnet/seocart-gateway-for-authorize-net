@@ -22,10 +22,13 @@ use SEOCart\Contracts\Payment\CaptureRequest;
 use SEOCart\Contracts\Payment\GatewayDescriptor;
 use SEOCart\Contracts\Payment\GatewayRefund;
 use SEOCart\Contracts\Payment\GatewayResult;
+use SEOCart\Contracts\Payment\GatewayUnavailable;
 use SEOCart\Contracts\Payment\IdempotencyProfile;
 use SEOCart\Contracts\Payment\MatrixRow;
 use SEOCart\Contracts\Payment\Mode;
+use SEOCart\Contracts\Payment\Operation;
 use SEOCart\Contracts\Payment\Operations;
+use SEOCart\Contracts\Payment\Outcome;
 use SEOCart\Contracts\Payment\PaymentGateway;
 use SEOCart\Contracts\Payment\PaymentQuery;
 use SEOCart\Contracts\Payment\PaymentRequest;
@@ -33,6 +36,7 @@ use SEOCart\Contracts\Payment\VoidRequest;
 use SEOCart\Contracts\Payment\WebhookEnvelope;
 use SEOCart\Contracts\Payment\WebhookReading;
 use SEOCart\Support\Currency;
+use SEOCart\Support\Money;
 use SEOCart\Support\Schema\FieldSpec;
 use SEOCart\Support\Schema\FieldType;
 use SEOCart\Support\Schema\Privacy;
@@ -42,8 +46,23 @@ use SEOCart\Support\Schema\Privacy;
 /**
  * The Authorize.Net payment gateway: cards through Authorize.Net with Accept, authorized first and captured later.
  *
+ * Owns one fact: what the gateway is and does, as SEOCart asks it. describe() is its one
+ * declaration. A payment is one transaction at Authorize.Net, named by its `transId`: an
+ * authorization the shopper's Accept token pays for, which a capture or a void changes and answers
+ * by the same id; a refund of a settled payment is a transaction of its own, and a refund of one not
+ * yet settled is a void of the whole. Every request goes through AuthorizeNetApi, once: nothing is
+ * ever sent again, on any answer or failure. An answer that is not the approval asked for is
+ * followed by one read of the payment, whose state decides, never its reason; a transaction is the
+ * store's only when the description Authorize.Net keeps with it names the intent
+ * (References::ownTransaction()), and one whose id was lost is found by its invoice number
+ * (TransactionSearch). Results maps every answer; WebhookReader reads the deliveries.
+ *
+ * Its log lines name the operation, the mode, the payment's uuid, the HTTP status, the `transId`
+ * and Authorize.Net's codes and statuses as AuthorizeNetCodes allows them: never a body, a message's
+ * text, a card's masked number, the shopper's contact, the token or a credential.
+ *
  * @since 0.1.0
- * @since 0.2.0 Became the Authorize.Net adapter: it declares what Authorize.Net can do.
+ * @since 0.2.0 Became the Authorize.Net adapter: it declares what Authorize.Net can do and does it.
  */
 final class Gateway implements PaymentGateway {
 
@@ -82,6 +101,15 @@ final class Gateway implements PaymentGateway {
 	 * @var string
 	 */
 	public const TRANSACTION_KEY = 'transaction_key';
+
+	/**
+	 * How many characters a transaction key has: Authorize.Net issues them of 16.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var int
+	 */
+	public const TRANSACTION_KEY_LENGTH = 16;
 
 	/**
 	 * The name of the setting that holds a mode's public client key, for Authorize.Net's script in the shopper's browser alone.
@@ -190,6 +218,15 @@ final class Gateway implements PaymentGateway {
 	private ExtensionContext $context;
 
 	/**
+	 * The client of Authorize.Net's API, built on first use.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var AuthorizeNetApi|null
+	 */
+	private ?AuthorizeNetApi $api = null;
+
+	/**
 	 * Builds the gateway with its context. Reads nothing and sends nothing.
 	 *
 	 * @since 0.1.0
@@ -276,19 +313,62 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
-	 * Asks Authorize.Net to authorize an intent's amount.
+	 * Asks Authorize.Net to authorize an intent's amount with the shopper's Accept token, once.
+	 *
+	 * The token is read before anything is sent (PaymentTokens): one the gateway does not accept is
+	 * declined `invalid_payment_token`. The answer is read by its response and reason codes, never its
+	 * HTTP status, and only when it echoes the intent's key: approved with a transaction's id, the
+	 * authorization; approved with the id `0`, an account in Test Mode that holds nothing, which is
+	 * no answer and is logged as an error; held for review, pending; a reason the gateway lists as a
+	 * shopper's decline, declined with the gateway's word; a duplicate of a request Authorize.Net took
+	 * already, or anything else, no answer, and nothing is sent again. An approval of another amount
+	 * than the one asked is voided and declined `amount_changed`.
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 Asks Authorize.Net.
 	 *
-	 * @throws \LogicException Always, until the operation is built.
+	 * @throws GatewayUnavailable When Authorize.Net gave no answer the gateway can act on.
 	 *
 	 * @param PaymentRequest $request The intent and the customer's payment token.
-	 * @return GatewayResult Never returned.
+	 * @return GatewayResult Authorize.Net's answer, not yet applied.
 	 */
 	public function authorize( PaymentRequest $request ): GatewayResult {
-		unset( $request );
+		$this->requireCurrency( 'authorize', $request->amount );
 
-		return $this->notBuilt( 'authorize' );
+		$token = PaymentTokens::read( $request->paymentToken, $request->mode );
+
+		if ( null === $token ) {
+			return $this->declined( 'authorize', Results::declined( Operation::Authorize, $request->intentUuid, $request->amount, null, Results::INVALID_TOKEN ) );
+		}
+
+		$answer = $this->api()->send( $request->mode, 'authorize', 'createTransactionRequest', Requests::authorize( $request, $token ) );
+		$this->noteAnswer( 'authorize', $request->mode, $request->intentUuid, $answer );
+
+		if ( null === $answer->responseCode() && in_array( $answer->messageCode(), AuthorizeNetCodes::TOKEN_REFUSALS, true ) ) {
+			return $this->declined( 'authorize', Results::declined( Operation::Authorize, $request->intentUuid, $request->amount, null, Results::INVALID_TOKEN ) );
+		}
+
+		if ( AuthorizeNetCodes::APPROVED === $answer->responseCode() && '0' === $answer->rawTransId() ) {
+			$this->unavailable( 'authorize', $request->mode, $request->intentUuid, 'authorize_net.account_in_test_mode', 'The Authorize.Net account is in Test Mode: it approves every payment and holds nothing, so no order is accepted on it.', true );
+		}
+
+		$this->requireOwnAnswer( 'authorize', $request->mode, $request->intentUuid, $answer, $request->idempotencyKey() );
+
+		$transId = $answer->transId();
+
+		if ( null === $transId || ! in_array( $answer->responseCode(), array( AuthorizeNetCodes::APPROVED, AuthorizeNetCodes::HELD_FOR_REVIEW ), true ) ) {
+			return $this->refusal( Operation::Authorize, 'authorize', $request->mode, $request->intentUuid, $request->amount, $answer, AuthorizeNetCodes::DECLINES );
+		}
+
+		if ( AuthorizeNetCodes::HELD_FOR_REVIEW === $answer->responseCode() ) {
+			return $this->mapped( 'authorize', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::pending( $request->intentUuid, $request->amount, $transId ) );
+		}
+
+		if ( Results::partiallyApproved( $answer, $request->amount ) ) {
+			return $this->amountChanged( $request, $transId );
+		}
+
+		return $this->mapped( 'authorize', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::approved( Operation::Authorize, $request->intentUuid, $request->amount, $transId ) );
 	}
 
 	/**
@@ -403,6 +483,246 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
+	 * Returns the client of Authorize.Net's API, built on first use.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return AuthorizeNetApi The client.
+	 */
+	private function api(): AuthorizeNetApi {
+		return $this->api ??= new AuthorizeNetApi( $this->context );
+	}
+
+	/**
+	 * Voids an authorization Authorize.Net approved for another amount than the one asked, and declines it `amount_changed`.
+	 *
+	 * The void is keyed `{uuid}:amount-void`. When it is not approved, the money may still be held:
+	 * that is no answer, and SEOCart's query finds the authorization and its amount.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the void was not approved.
+	 *
+	 * @param PaymentRequest $request The authorization.
+	 * @param string         $transId Its transaction.
+	 * @return GatewayResult The decline.
+	 */
+	private function amountChanged( PaymentRequest $request, string $transId ): GatewayResult {
+		$key    = $request->intentUuid . ':amount-void';
+		$answer = $this->api()->send( $request->mode, 'authorize', 'createTransactionRequest', Requests::void( $transId, $key ) );
+		$this->noteAnswer( 'authorize', $request->mode, $request->intentUuid, $answer );
+
+		if ( ! self::approvedOn( $answer, $transId, $key ) ) {
+			$this->unavailable( 'authorize', $request->mode, $request->intentUuid, 'authorize_net.amount_changed_unvoided', 'Authorize.Net approved another amount than the one asked, and did not approve its void.', true );
+		}
+
+		return $this->declined( 'authorize', Results::declined( Operation::Authorize, $request->intentUuid, $request->amount, $transId, Results::AMOUNT_CHANGED ) );
+	}
+
+	/**
+	 * Answers a transaction Authorize.Net did not approve, by its reason: a reason the operation lists as a decline is declined with the gateway's word; anything else is no answer.
+	 *
+	 * A duplicate says Authorize.Net holds the same request already, never a decline. A reason of the
+	 * merchant's own configuration is logged as an error, so SEOCart's doctor shows it.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable For every reason that is not a decline.
+	 *
+	 * @param Operation          $kind       The operation answered.
+	 * @param string             $operation  The operation, for the log.
+	 * @param Mode               $mode       The mode.
+	 * @param string             $intentUuid The intent.
+	 * @param Money              $amount     The amount asked.
+	 * @param ApiAnswer          $answer     The answer.
+	 * @param array<int, string> $declines   The reasons that are declines of the operation, with their words.
+	 * @return GatewayResult The decline.
+	 */
+	private function refusal( Operation $kind, string $operation, Mode $mode, string $intentUuid, Money $amount, ApiAnswer $answer, array $declines ): GatewayResult {
+		$reason = $answer->reasonCode();
+		$word   = in_array( $answer->responseCode(), array( '2', '3' ), true ) ? AuthorizeNetCodes::declineWord( $reason, $declines ) : null;
+
+		if ( null !== $word ) {
+			return $this->declined( $operation, Results::declined( $kind, $intentUuid, $amount, $answer->transId(), $word ) );
+		}
+
+		if ( AuthorizeNetCodes::DUPLICATE === $reason ) {
+			$this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.duplicate', 'Authorize.Net refused the request as a duplicate of one it holds already: nothing is sent again, and the query finds the first.' );
+		}
+
+		$this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.not_approved', 'Authorize.Net did not approve the request, for a reason that is not a shopper\'s decline.', in_array( $reason, AuthorizeNetCodes::CONFIGURATION, true ), array( 'reason_code' => $reason ) );
+	}
+
+	/**
+	 * Tells whether an answer approves the request on the payment's own transaction: approved, naming that transaction, and echoing the request's key.
+	 *
+	 * Authorize.Net answers a capture or a void it made already as approved with the id `0`, which is
+	 * not this.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param ApiAnswer $answer  The answer.
+	 * @param string    $transId The payment's transaction.
+	 * @param string    $key     The request's key.
+	 * @return bool True when it does.
+	 */
+	private static function approvedOn( ApiAnswer $answer, string $transId, string $key ): bool {
+		return AuthorizeNetCodes::APPROVED === $answer->responseCode() && $transId === $answer->transId() && References::ownAnswer( $answer, $key );
+	}
+
+	/**
+	 * Refuses an answer about a transaction that is not this request's: it has no transaction's response, or echoes another key.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the answer is not the request's.
+	 *
+	 * @param string    $operation  The operation, for the log.
+	 * @param Mode      $mode       The mode.
+	 * @param string    $intentUuid The intent.
+	 * @param ApiAnswer $answer     The answer.
+	 * @param string    $key        The request's key.
+	 */
+	private function requireOwnAnswer( string $operation, Mode $mode, string $intentUuid, ApiAnswer $answer, string $key ): void {
+		if ( null === $answer->responseCode() ) {
+			$this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.no_transaction', 'Authorize.Net refused the request before it made a transaction.' );
+		}
+
+		if ( ! References::ownAnswer( $answer, $key ) ) {
+			$this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.foreign_answer', 'Authorize.Net answered with a transaction that does not echo this request\'s key.', true );
+		}
+	}
+
+	/**
+	 * Refuses an amount in a currency the gateway does not take, before anything is sent.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the currency is not one of CURRENCIES.
+	 *
+	 * @param string $operation The operation, for the message.
+	 * @param Money  $amount    The amount.
+	 */
+	private function requireCurrency( string $operation, Money $amount ): void {
+		$code = $amount->currency()->code();
+
+		if ( ! in_array( $code, self::CURRENCIES, true ) ) {
+			throw new GatewayUnavailable( sprintf( 'The Authorize.Net %1$s takes %2$s, not %3$s, so nothing was sent.', $operation, implode( ', ', self::CURRENCIES ), $code ) );
+		}
+	}
+
+	/**
+	 * Builds a result, logging a decline, and turns an answer Results cannot read into no answer.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When Results cannot read what Authorize.Net said.
+	 *
+	 * @param string   $operation  The operation, for the log.
+	 * @param Mode     $mode       The mode.
+	 * @param string   $intentUuid The intent.
+	 * @param \Closure $map        Builds the result: (): ?GatewayResult.
+	 * @return GatewayResult|null The result.
+	 *
+	 * @phpstan-template TResult of GatewayResult|null
+	 * @phpstan-param \Closure(): TResult $map
+	 * @phpstan-return TResult
+	 */
+	private function mapped( string $operation, Mode $mode, string $intentUuid, \Closure $map ): ?GatewayResult {
+		try {
+			$result = $map();
+		} catch ( \UnexpectedValueException ) {
+			$this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.unreadable', 'Authorize.Net answered in a shape or a state the gateway does not act on.' );
+		}
+
+		return null !== $result && Outcome::Declined === $result->outcome ? $this->declined( $operation, $result ) : $result;
+	}
+
+	/**
+	 * Logs a decline by its code and returns it.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string        $operation The operation, for the log.
+	 * @param GatewayResult $result    The decline.
+	 * @return GatewayResult The decline.
+	 */
+	private function declined( string $operation, GatewayResult $result ): GatewayResult {
+		$this->context->logger()->info(
+			'authorize_net.declined',
+			'Authorize.Net, or the gateway, declined the request.',
+			array(
+				'operation'   => $operation,
+				'intent_uuid' => $result->intentUuid,
+				'trans_id'    => $result->providerObjectId,
+				'error_code'  => $result->errorCode,
+			)
+		);
+
+		return $result;
+	}
+
+	/**
+	 * Logs what Authorize.Net answered a request that moves money: its status and codes, and the transaction's id, nothing else.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string    $operation  The operation.
+	 * @param Mode      $mode       The mode.
+	 * @param string    $intentUuid The intent.
+	 * @param ApiAnswer $answer     The answer.
+	 */
+	private function noteAnswer( string $operation, Mode $mode, string $intentUuid, ApiAnswer $answer ): void {
+		$this->context->logger()->info(
+			'authorize_net.answered',
+			'Authorize.Net answered the gateway\'s request.',
+			array(
+				'operation'     => $operation,
+				'mode'          => $mode->value,
+				'intent_uuid'   => $intentUuid,
+				'http_status'   => $answer->status,
+				'result_code'   => $answer->resultCode(),
+				'message_code'  => $answer->messageCode(),
+				'response_code' => $answer->responseCode(),
+				'reason_code'   => $answer->reasonCode(),
+				'trans_id'      => $answer->transId(),
+			)
+		);
+	}
+
+	/**
+	 * Logs why the gateway has no answer, and says so to SEOCart.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable Always.
+	 *
+	 * @param string                         $operation  The operation.
+	 * @param Mode                           $mode       The mode.
+	 * @param string                         $intentUuid The intent.
+	 * @param string                         $code       The log line's code.
+	 * @param string                         $message    What happened, in the gateway's words.
+	 * @param bool                           $error      Optional. Whether it is the merchant's to fix, logged as an error for the doctor. Default false.
+	 * @param array<string, int|string|null> $context    Optional. Authorize.Net's codes or counts about it. Default none.
+	 * @return never
+	 */
+	private function unavailable( string $operation, Mode $mode, string $intentUuid, string $code, string $message, bool $error = false, array $context = array() ): never {
+		$line = array(
+			'operation'   => $operation,
+			'mode'        => $mode->value,
+			'intent_uuid' => $intentUuid,
+		) + $context;
+
+		if ( $error ) {
+			$this->context->logger()->error( $code, $message, $line );
+		} else {
+			$this->context->logger()->warning( $code, $message, $line );
+		}
+
+		throw new GatewayUnavailable( $message );
+	}
+
+	/**
 	 * Declares the settings each mode keeps.
 	 *
 	 * @since 0.2.0
@@ -424,8 +744,8 @@ final class Gateway implements PaymentGateway {
 				type: FieldType::String,
 				description: 'The transaction key of the Authorize.Net account for this mode, which every request to Authorize.Net carries with the API login ID.',
 				label: static fn(): string => __( 'Transaction key', 'seocart-gateway-for-authorize-net' ),
-				example: 'ExampleTransactionKey',
-				max_length: 64,
+				example: 'Example16CharKey',
+				max_length: self::TRANSACTION_KEY_LENGTH,
 				privacy: Privacy::Secret
 			),
 			new FieldSpec(

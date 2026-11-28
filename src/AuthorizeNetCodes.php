@@ -224,6 +224,102 @@ final class AuthorizeNetCodes {
 	public const CONFIGURATION_MESSAGES = array( 'E00007', 'E00008', 'E00009', 'E00011' );
 
 	/**
+	 * The reasons of a refund Authorize.Net refuses for good, each with the gateway's word for it: the payment is too old or otherwise not refundable; the refund is more than the payment took.
+	 *
+	 * Any other reason a refund is refused for, a duplicate's included, says nothing final: the
+	 * gateway answers GatewayUnavailable, and the refund's claim stays for queryRefund().
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var array<int, string> By reason code, which PHP keeps as an integer key.
+	 */
+	public const REFUND_DECLINES = array(
+		self::REFUND_NOT_ALLOWED     => 'refund_not_allowed',
+		self::REFUND_EXCEEDS_CAPTURE => 'refund_exceeds_capture',
+	);
+
+	/**
+	 * The status of an authorization not yet captured.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const AUTHORIZED = 'authorizedPendingCapture';
+
+	/**
+	 * The status of a captured transaction waiting for the day's settlement.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const CAPTURED = 'capturedPendingSettlement';
+
+	/**
+	 * The status of a settled transaction.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const SETTLED = 'settledSuccessfully';
+
+	/**
+	 * The status of a voided transaction.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const VOIDED = 'voided';
+
+	/**
+	 * The status of an authorization that expired uncaptured.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const EXPIRED = 'expired';
+
+	/**
+	 * The status of a declined transaction.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const TRANSACTION_DECLINED = 'declined';
+
+	/**
+	 * The status of a transaction the merchant or the Fraud Detection Suite declined after holding it for review.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const FAILED_REVIEW = 'failedReview';
+
+	/**
+	 * The status of a refund waiting for the day's settlement.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const REFUND_PENDING = 'refundPendingSettlement';
+
+	/**
+	 * The status of a settled refund.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @var string
+	 */
+	public const REFUND_SETTLED = 'refundSettledSuccessfully';
+
+	/**
 	 * The statuses of a transaction (`transaction.transactionStatus`, `transactions[].transactionStatus`).
 	 *
 	 * @since 0.2.0
@@ -231,21 +327,21 @@ final class AuthorizeNetCodes {
 	 * @var list<string>
 	 */
 	public const TRANSACTION_STATUSES = array(
-		'authorizedPendingCapture',
-		'capturedPendingSettlement',
+		self::AUTHORIZED,
+		self::CAPTURED,
 		'communicationError',
-		'refundSettledSuccessfully',
-		'refundPendingSettlement',
+		self::REFUND_SETTLED,
+		self::REFUND_PENDING,
 		'approvedReview',
-		'declined',
+		self::TRANSACTION_DECLINED,
 		'couldNotVoid',
-		'expired',
+		self::EXPIRED,
 		'generalError',
-		'failedReview',
-		'settledSuccessfully',
+		self::FAILED_REVIEW,
+		self::SETTLED,
 		'settlementError',
 		'underReview',
-		'voided',
+		self::VOIDED,
 		'FDSPendingReview',
 		'FDSAuthorizedPendingReview',
 		'returnedItem',
@@ -448,11 +544,12 @@ final class AuthorizeNetCodes {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string|null $reason The response reason code.
-	 * @return string|null The word, such as `avs_mismatch`; null when the reason is not in DECLINES.
+	 * @param string|null        $reason   The response reason code.
+	 * @param array<int, string> $declines Optional. The reasons that are declines, with their words. Default DECLINES, an authorization's.
+	 * @return string|null The word, such as `avs_mismatch`; null when the reason is not one of them.
 	 */
-	public static function declineWord( ?string $reason ): ?string {
-		return null !== self::reasonCode( $reason ) ? self::DECLINES[ (int) $reason ] ?? null : null;
+	public static function declineWord( ?string $reason, array $declines = self::DECLINES ): ?string {
+		return null !== self::reasonCode( $reason ) ? $declines[ (int) $reason ] ?? null : null;
 	}
 
 	/**

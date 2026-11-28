@@ -11,6 +11,8 @@ declare( strict_types=1 );
 
 namespace SEOCart\GatewayForAuthorizeNet\Tests\Support;
 
+use SEOCart\GatewayForAuthorizeNet\ApiAnswer;
+
 /**
  * Scans text for what the gateway must never write: card details, the shopper's contact, a credential, a payment token, or a piece of a body Authorize.Net sent.
  *
@@ -77,6 +79,12 @@ final class LogScan {
 					break;
 				}
 			}
+
+			foreach ( self::textsOf( $body ) as $words ) {
+				if ( str_contains( $text, $words ) ) {
+					$found[] = 'a text Authorize.Net wrote';
+				}
+			}
 		}
 
 		if ( 1 === preg_match( '/X{4}\d{4}/', $text ) ) {
@@ -92,6 +100,37 @@ final class LogScan {
 		}
 
 		return array_values( array_unique( $found ) );
+	}
+
+	/**
+	 * Returns the texts of a body Authorize.Net sent: each string value with a space in it, such as a message's text, its byte-order mark taken off first.
+	 *
+	 * SEOCart's own log rule decodes an answer as it arrived, which Authorize.Net's byte-order mark
+	 * makes no JSON; this reads the texts as the gateway's own decoder does.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $body The body, as it arrived.
+	 * @return list<string> The texts.
+	 */
+	private static function textsOf( string $body ): array {
+		$decoded = json_decode( str_starts_with( $body, ApiAnswer::BYTE_ORDER_MARK ) ? substr( $body, strlen( ApiAnswer::BYTE_ORDER_MARK ) ) : $body, true );
+		$texts   = array();
+
+		if ( ! is_array( $decoded ) ) {
+			return $texts;
+		}
+
+		array_walk_recursive(
+			$decoded,
+			static function ( mixed $value ) use ( &$texts ): void {
+				if ( is_string( $value ) && str_contains( $value, ' ' ) ) {
+					$texts[] = $value;
+				}
+			}
+		);
+
+		return $texts;
 	}
 
 	/**

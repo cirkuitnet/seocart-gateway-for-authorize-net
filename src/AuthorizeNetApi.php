@@ -133,6 +133,75 @@ final class AuthorizeNetApi {
 	}
 
 	/**
+	 * Reads one transaction as Authorize.Net holds it: its status, its amounts, its order and its masked card.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the request failed as send() says, or Authorize.Net refused the read, such as for an id it does not know.
+	 *
+	 * @param Mode   $mode      The mode.
+	 * @param string $operation The operation the read is for, for the log.
+	 * @param string $transId   The transaction.
+	 * @return array<mixed> The transaction.
+	 */
+	public function transaction( Mode $mode, string $operation, string $transId ): array {
+		$answer      = $this->send( $mode, $operation, 'getTransactionDetailsRequest', Requests::details( $transId ) );
+		$transaction = $answer->transaction();
+
+		if ( $answer->isOk() && array() !== $transaction ) {
+			return $transaction;
+		}
+
+		$this->refusedRead( $mode, $operation, $answer );
+	}
+
+	/**
+	 * Reads one page of the unsettled transactions, the newest first.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the request failed as send() says, or Authorize.Net refused the read.
+	 *
+	 * @param Mode   $mode      The mode.
+	 * @param string $operation The operation the read is for, for the log.
+	 * @param int    $page      The page, from 1.
+	 * @param int    $limit     How many a page holds.
+	 * @return ApiAnswer The answer: its `transactions` and `totalNumInResultSet`.
+	 */
+	public function unsettled( Mode $mode, string $operation, int $page, int $limit ): ApiAnswer {
+		$answer = $this->send( $mode, $operation, 'getUnsettledTransactionListRequest', Requests::unsettled( $page, $limit ) );
+
+		return $answer->isOk() ? $answer : $this->refusedRead( $mode, $operation, $answer );
+	}
+
+	/**
+	 * Logs a read Authorize.Net refused, by its codes, and says that the gateway has no answer.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable Always.
+	 *
+	 * @param Mode      $mode      The mode.
+	 * @param string    $operation The operation the read was for.
+	 * @param ApiAnswer $answer    The refusal.
+	 * @return never
+	 */
+	private function refusedRead( Mode $mode, string $operation, ApiAnswer $answer ): never {
+		$this->context->logger()->warning(
+			'authorize_net.read_refused',
+			'Authorize.Net refused a read, so the gateway has no answer.',
+			array(
+				'operation'    => $operation,
+				'mode'         => $mode->value,
+				'http_status'  => $answer->status,
+				'message_code' => $answer->messageCode(),
+			)
+		);
+
+		throw new GatewayUnavailable( 'Authorize.Net refused to read what the gateway asked about.' );
+	}
+
+	/**
 	 * Returns the mode's credentials as the body names them: the API login id, then the transaction key, opened for this call only.
 	 *
 	 * @since 0.2.0

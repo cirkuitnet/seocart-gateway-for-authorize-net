@@ -436,19 +436,41 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
-	 * Asks Authorize.Net where an intent stands.
+	 * Asks where a payment stands: by its transaction when SEOCart holds its id, else by the search for its invoice suffix.
+	 *
+	 * A transaction read is the intent's only when its description names it; its status then answers
+	 * as Results::payment() maps it, a review being no answer yet. Without the id, a transaction found
+	 * on the unsettled list answers the same way; two are refused; none on a complete listing is
+	 * declined `not_found`, which SEOCart believes only past the search delay describe() declares, and
+	 * none on an incomplete listing is no answer. A declined authorization is not listed, so its query
+	 * answers `not_found`, a decline too.
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 Asks Authorize.Net.
 	 *
-	 * @throws \LogicException Always, until the operation is built.
+	 * @throws GatewayUnavailable When Authorize.Net gave no answer the gateway can act on, the transaction is not the intent's, two are found, or its state is one the gateway does not act on.
 	 *
 	 * @param PaymentQuery $query The intent.
-	 * @return GatewayResult|null Never returned.
+	 * @return GatewayResult|null The latest answer; null while Authorize.Net is still deciding, or when a search could not list every unsettled transaction.
 	 */
 	public function query( PaymentQuery $query ): ?GatewayResult {
-		unset( $query );
+		$this->requireCurrency( 'query', $query->amount );
 
-		return $this->notBuilt( 'query' );
+		if ( null !== $query->providerIntentId ) {
+			$transId = $this->knownTransId( 'query', $query->mode, $query->intentUuid, $query->providerIntentId );
+			$payment = $this->ownTransaction( 'query', $query->mode, $transId, $query->intentUuid );
+		} else {
+			$search  = $this->search()->find( $query->mode, 'query', References::suffix( References::AUTHORIZATION, $query->intentUuid ), static fn( array $transaction ): bool => References::ownTransaction( $transaction, $query->intentUuid ) );
+			$payment = $this->onlyOne( 'query', $query->mode, $query->intentUuid, $search['found'] );
+
+			if ( null === $payment ) {
+				return $search['complete'] ? $this->declined( 'query', Results::notFound( $query->intentUuid, $query->amount ) ) : null;
+			}
+
+			$transId = AuthorizeNetCodes::transId( Fields::text( $payment, 'transId' ) ) ?? $this->unavailable( 'query', $query->mode, $query->intentUuid, 'authorize_net.unreadable', 'Authorize.Net answered a transaction with an id the gateway cannot read.' );
+		}
+
+		return $this->mapped( 'query', $query->mode, $query->intentUuid, static fn(): ?GatewayResult => Results::payment( $payment, $query->intentUuid, $query->amount->currency(), $transId ) );
 	}
 
 	/**
@@ -491,6 +513,17 @@ final class Gateway implements PaymentGateway {
 	 */
 	private function api(): AuthorizeNetApi {
 		return $this->api ??= new AuthorizeNetApi( $this->context );
+	}
+
+	/**
+	 * Returns the search of the unsettled transactions, on the gateway's client.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return TransactionSearch The search.
+	 */
+	private function search(): TransactionSearch {
+		return new TransactionSearch( $this->api() );
 	}
 
 	/**
@@ -571,6 +604,41 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
+	 * Returns the payment's transaction, read once, when it is the intent's: its description names the intent.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the read failed or was refused, or the transaction is not the intent's.
+	 *
+	 * @param string $operation  The operation, for the log.
+	 * @param Mode   $mode       The mode.
+	 * @param string $transId    The transaction.
+	 * @param string $intentUuid The intent.
+	 * @return array<mixed> The transaction.
+	 */
+	private function ownTransaction( string $operation, Mode $mode, string $transId, string $intentUuid ): array {
+		$transaction = $this->api()->transaction( $mode, $operation, $transId );
+
+		$this->context->logger()->info(
+			'authorize_net.read',
+			'The gateway read the payment\'s transaction at Authorize.Net.',
+			array(
+				'operation'   => $operation,
+				'mode'        => $mode->value,
+				'intent_uuid' => $intentUuid,
+				'trans_id'    => $transId,
+				'status'      => AuthorizeNetCodes::status( Fields::text( $transaction, 'transactionStatus' ) ),
+			)
+		);
+
+		if ( ! References::ownTransaction( $transaction, $intentUuid ) ) {
+			$this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.foreign_transaction', 'The transaction SEOCart holds for the payment was not made for it.', true );
+		}
+
+		return $transaction;
+	}
+
+	/**
 	 * Refuses an answer about a transaction that is not this request's: it has no transaction's response, or echoes another key.
 	 *
 	 * @since 0.2.0
@@ -594,6 +662,23 @@ final class Gateway implements PaymentGateway {
 	}
 
 	/**
+	 * Returns the transaction id SEOCart holds for the payment, when it has the shape of one.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When SEOCart holds none, or one of another shape.
+	 *
+	 * @param string      $operation  The operation, for the log.
+	 * @param Mode        $mode       The mode.
+	 * @param string      $intentUuid The intent.
+	 * @param string|null $transId    What SEOCart holds.
+	 * @return string The id.
+	 */
+	private function knownTransId( string $operation, Mode $mode, string $intentUuid, ?string $transId ): string {
+		return AuthorizeNetCodes::transId( $transId ) ?? $this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.no_transaction_id', 'SEOCart holds no Authorize.Net transaction for the payment.' );
+	}
+
+	/**
 	 * Refuses an amount in a currency the gateway does not take, before anything is sent.
 	 *
 	 * @since 0.2.0
@@ -609,6 +694,27 @@ final class Gateway implements PaymentGateway {
 		if ( ! in_array( $code, self::CURRENCIES, true ) ) {
 			throw new GatewayUnavailable( sprintf( 'The Authorize.Net %1$s takes %2$s, not %3$s, so nothing was sent.', $operation, implode( ', ', self::CURRENCIES ), $code ) );
 		}
+	}
+
+	/**
+	 * Returns the one transaction of the store's a search found, or none; two are never chosen between.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @throws GatewayUnavailable When the search found more than one.
+	 *
+	 * @param string             $operation  The operation, for the log.
+	 * @param Mode               $mode       The mode.
+	 * @param string             $intentUuid The intent.
+	 * @param list<array<mixed>> $found      The transactions found.
+	 * @return array<mixed>|null The transaction; null when none was found.
+	 */
+	private function onlyOne( string $operation, Mode $mode, string $intentUuid, array $found ): ?array {
+		if ( count( $found ) > 1 ) {
+			$this->unavailable( $operation, $mode, $intentUuid, 'authorize_net.ambiguous', 'Authorize.Net lists more than one transaction of the store\'s under one reference, and the gateway never chooses between them.', true, array( 'found' => count( $found ) ) );
+		}
+
+		return $found[0] ?? null;
 	}
 
 	/**

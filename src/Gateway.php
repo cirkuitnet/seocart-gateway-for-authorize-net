@@ -409,8 +409,9 @@ final class Gateway implements PaymentGateway {
 	 * An approved void reports the request's amount: what the void released. An approval that names
 	 * the payment's own transaction and echoes the void's key is the void; any other answer, such as
 	 * Authorize.Net's answer to a void asked again, is followed by one read of the payment: voided or
-	 * expired is the void (Results::afterVoid()), and anything else, a capture a person settled at
-	 * Authorize.Net included, is no answer.
+	 * expired is the void (Results::afterVoid()). Settled, it was captured at Authorize.Net, which
+	 * voids no settled payment: no answer, logged as an error for the merchant, as a person must give
+	 * the money back (`authorize_net.captured_elsewhere`). Anything else is no answer.
 	 *
 	 * @since 0.1.0
 	 * @since 0.2.0 Asks Authorize.Net.
@@ -430,6 +431,10 @@ final class Gateway implements PaymentGateway {
 		}
 
 		$payment = $this->ownTransaction( 'void', $request->mode, $transId, $request->intentUuid );
+
+		if ( AuthorizeNetCodes::SETTLED === Fields::text( $payment, 'transactionStatus' ) ) {
+			$this->unavailable( 'void', $request->mode, $request->intentUuid, 'authorize_net.captured_elsewhere', 'The payment was captured at Authorize.Net and has settled, and Authorize.Net voids no settled payment: a person gives the money back.', true );
+		}
 
 		return $this->mapped( 'void', $request->mode, $request->intentUuid, static fn(): GatewayResult => Results::afterVoid( $payment, $request, $transId ) );
 	}

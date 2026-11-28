@@ -23,11 +23,14 @@ use SEOCart\GatewayForAuthorizeNet\Tests\Support\GatewayTestCase;
  * such as the approval with the id `0` and the reason 311 or 310 the sandbox gives a capture or a
  * void asked again, or the error it gives a capture of a voided authorization, is followed by one
  * read, and the transaction's state decides: a capture of the amount asked, or a void, answers as
- * done; a voided or expired authorization declines the capture; anything else is no answer. A
- * request that gets no answer is not followed by anything: nothing is sent again.
+ * done; a voided or expired authorization declines the capture; a void of a payment settled at
+ * Authorize.Net is no answer logged as an error under `authorize_net.captured_elsewhere`; anything
+ * else is no answer. A request that gets no answer is not followed by anything: nothing is sent
+ * again.
  *
  * Planted violations, each shown red and removed: a capture's error answered done without the read
- * fails test_a_capture_answered_otherwise_is_decided_by_one_read.
+ * fails test_a_capture_answered_otherwise_is_decided_by_one_read; a void refused on a settled
+ * payment logged as unreadable fails test_a_void_answered_otherwise_is_decided_by_one_read.
  *
  * @since 0.2.0
  */
@@ -171,19 +174,19 @@ final class CaptureAndVoidTest extends GatewayTestCase {
 	}
 
 	/**
-	 * Returns states a void's read finds, with whether the void is done.
+	 * Returns states a void's read finds, with how the void's lack of an answer is logged; none for a void done.
 	 *
 	 * @since 0.2.0
 	 *
-	 * @return array<string, array{string, bool}> The status and whether the void is done.
+	 * @return array<string, array{string, array{string, string}|null}> The status, and the log line's code and level; null when the void is done.
 	 */
 	public function voidStates(): array {
 		return array(
-			'voided'                    => array( 'voided', true ),
-			'expired'                   => array( 'expired', true ),
-			'settledSuccessfully'       => array( 'settledSuccessfully', false ),
-			'capturedPendingSettlement' => array( 'capturedPendingSettlement', false ),
-			'authorizedPendingCapture'  => array( 'authorizedPendingCapture', false ),
+			'voided'                    => array( 'voided', null ),
+			'expired'                   => array( 'expired', null ),
+			'settledSuccessfully'       => array( 'settledSuccessfully', array( 'authorize_net.captured_elsewhere', 'error' ) ),
+			'capturedPendingSettlement' => array( 'capturedPendingSettlement', array( 'authorize_net.unreadable', 'warning' ) ),
+			'authorizedPendingCapture'  => array( 'authorizedPendingCapture', array( 'authorize_net.unreadable', 'warning' ) ),
 		);
 	}
 
@@ -194,17 +197,18 @@ final class CaptureAndVoidTest extends GatewayTestCase {
 	 *
 	 * @dataProvider voidStates
 	 *
-	 * @param string $status The payment's status read after.
-	 * @param bool   $done   Whether the void is done.
+	 * @param string                     $status The payment's status read after.
+	 * @param array{string, string}|null $logged The code and level the void's lack of an answer is logged under; null when the void is done.
 	 */
-	public function test_a_void_answered_otherwise_is_decided_by_one_read( string $status, bool $done ): void {
+	public function test_a_void_answered_otherwise_is_decided_by_one_read( string $status, ?array $logged ): void {
 		$this->context->anet->answer( FakeAuthorizeNet::VOID, Answers::transaction( '1', '310', '0', self::INTENT . ':void' ) );
 		$this->context->anet->answer( FakeAuthorizeNet::DETAILS, Answers::details( $status, self::INTENT ) );
 
-		if ( $done ) {
+		if ( null === $logged ) {
 			$this->assertResult( array( 'void', 'approved', 2000, Answers::TRANS_ID, Answers::TRANS_ID, null ), $this->gateway->void( self::voidOf() ) );
 		} else {
 			$this->unavailable( fn() => $this->gateway->void( self::voidOf() ) );
+			$this->assertSame( $logged[1], $this->context->log->levelOf( $logged[0] ), $status );
 		}
 
 		$this->assertSame( array( FakeAuthorizeNet::VOID, FakeAuthorizeNet::DETAILS ), $this->context->anet->sent() );

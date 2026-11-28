@@ -123,10 +123,20 @@ return new class() extends LiveDeclaration {
 	 * @return array<string, string> Each scenario, by test.
 	 */
 	public function suiteSkips(): array {
+		return array( 'test_rule_09_expiry' => 'expires' );
+	}
+
+	/**
+	 * Returns the tests the suite skips because the gateway's matrix declares no `sca`: Authorize.Net never asks a shopper to act, so rules 11 and 17 do not apply.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, string> Each operation, by test.
+	 */
+	public function suiteUndeclared(): array {
 		return array(
-			'test_rule_09_expiry'                    => 'expires',
-			'test_rule_11_next_action_shape'         => 'requires_action',
-			'test_rule_17_void_answers_the_approval' => 'requires_action_completed',
+			'test_rule_11_next_action_shape'         => 'sca',
+			'test_rule_17_void_answers_the_approval' => 'sca',
 		);
 	}
 

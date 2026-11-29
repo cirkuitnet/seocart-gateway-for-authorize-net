@@ -14,9 +14,9 @@
 // and its frames send; and holds the page to the host's contract: only the host's two writes reach the Store API, no
 // secret or card number is in a Store API request or the site's addresses, and the tab keeps nothing secret. Each
 // nonce the form answered is in exactly one request body, its placement's payment token, and in no address, other
-// body, cookie, the page's HTML or a console line: the spec reads the nonces from the placements, in memory, and never
-// prints one. Only the published test card is typed, only into Authorize.Net's frame, key by key (accept-form.mjs). No
-// trace, video or screenshot is taken.
+// body, cookie, the page's HTML or a console line: the spec reads the nonces from the placements, in memory, and no
+// check of its own prints one, failing or not. Only the published test card is typed, only into Authorize.Net's frame,
+// key by key (accept-form.mjs). No trace, video or screenshot is taken.
 //
 // The store's answer decides every payment: the island hands the host the form's nonce, and the order is the one the
 // host hands over, read back with its key.
@@ -63,6 +63,11 @@ const AUTHORIZE_NET = /^https:\/\/([a-z0-9-]+\.)*authorize\.net\//;
 // The token's prefix: the rest is the form's nonce.
 const PREFIX = 'accept:';
 
+// A nonce the store takes, as the island's script reads one (tests/Unit/IslandTest.php holds both to the gateway's
+// PaymentTokens): its pattern and its fewest characters.
+const NONCE = new RegExp(ISLAND.match(/^\tconst VALUE = \/(.+)\/;$/m)[1]);
+const NONCE_MINIMUM = Number(ISLAND.match(/^\tconst VALUE_MINIMUM = (\d+);$/m)[1]);
+
 // The billing postcode the sandbox declines (tests/Unit/IslandTest.php holds it to the conformance suite's).
 const DECLINE_POSTCODE = '46282';
 
@@ -100,9 +105,10 @@ let sent = [];
 // The addresses of Authorize.Net's form script the running test's page itself requested.
 let scriptLoads = [];
 
-// Returns a line with every address's query replaced.
+// Returns a line with every address's query replaced, and every run of thirty or more of a nonce's characters (a long
+// path may go with them), so that a nonce the page wrote to its console is never printed.
 function redacted(line) {
-	return line.replace(/(https?:\/\/[^\s?'"]+)\?[^\s'"]*/g, '$1?<query>');
+	return line.replace(/(https?:\/\/[^\s?'"]+)\?[^\s'"]*/g, '$1?<query>').replace(/[A-Za-z0-9+/]{30,}={0,2}/g, '<value>');
 }
 
 // Returns the site's home URL, with its trailing slash.
@@ -294,22 +300,26 @@ function placementsOf(ledger) {
 		});
 }
 
-// Expects each nonce in exactly one request body, its placement's payment token and nothing else, and nowhere else: no
-// address, no cookie, not the page's HTML, no console line.
+// Expects each nonce of the store's grammar, in exactly one request body, its placement's payment token and nothing
+// else, and nowhere else: no address, no cookie, not the page's HTML, no console line. Each check compares a count, a
+// list of names or a boolean, never a value, so that a failure prints no nonce, token or body.
 async function expectNoncesOnlyPlaced(page, ledger, nonces) {
 	const cookies = await page.context().cookies();
 	const html = await page.content();
 
 	for (const nonce of nonces) {
-		expect(nonce.length, 'A nonce of the form\'s.').toBeGreaterThanOrEqual(32);
+		expect(NONCE.test(nonce) && nonce.length >= NONCE_MINIMUM, 'A nonce of the store\'s grammar, nothing appended.').toBe(true);
 
 		const carrying = sent.filter((entry) => entry.body.includes(nonce));
 		const placed = placementsOf(ledger).filter((placement) => placement.nonce === nonce);
 
 		expect(carrying.length, 'The nonce is in exactly one request body.').toBe(1);
 		expect(placed.length, 'That body is its placement\'s.').toBe(1);
-		expect(placed[0].token, 'The token is the prefix and the nonce, nothing appended.').toBe(`${PREFIX}${nonce}`);
-		expect(JSON.parse(carrying[0].body).payment_data, 'The placement carries the token alone.').toEqual({ payment_token: `${PREFIX}${nonce}` });
+
+		const paymentData = JSON.parse(carrying[0].body).payment_data ?? {};
+
+		expect(Object.keys(paymentData), 'The placement carries the token alone.').toEqual(['payment_token']);
+		expect(paymentData.payment_token === `${PREFIX}${nonce}`, 'The token is the prefix and the nonce.').toBe(true);
 		expect(sent.some((entry) => entry.url.includes(nonce)), 'No address carries the nonce.').toBe(false);
 		expect(cookies.some((cookie) => `${cookie.name}=${cookie.value}`.includes(nonce)), 'No cookie holds the nonce.').toBe(false);
 		expect(html.includes(nonce), 'The page\'s HTML holds no nonce.').toBe(false);
@@ -419,13 +429,17 @@ test.describe('The Authorize.Net form in the checkout, as a guest', () => {
 
 		await expect(page.locator('.seocart-choice[data-method="bank_transfer"]')).toHaveClass(/is-selected/);
 		await page.waitForTimeout(1000);
-		expect(authorizeNet(), 'Nothing is requested from Authorize.Net while a bank transfer is chosen.').toEqual([]);
+		expect(authorizeNet().length, 'Nothing is requested from Authorize.Net while a bank transfer is chosen.').toBe(0);
 		await expectOnlyHostWrites(page, ledger);
 
 		await page.locator('.seocart-choice[data-method="authorize_net"] input[type="radio"]').check();
 		await islandReady(page);
 		expect(scriptLoads, 'One script, from the sandbox\'s address.').toEqual([ACCEPT_UI]);
-		expect(await page.locator('script[src*="authorize.net"]').evaluateAll((scripts) => scripts.map((script) => script.src)), 'One script element.').toEqual([ACCEPT_UI]);
+
+		const sources = await page.locator('script[src*="authorize.net"]').evaluateAll((scripts) => scripts.map((script) => script.src));
+
+		expect(sources.length, 'One script element.').toBe(1);
+		expect(sources[0] === ACCEPT_UI, 'Its address is the sandbox\'s.').toBe(true);
 		expect(await page.locator('input:not([type="radio"]), select, textarea').count(), 'No card field in the page\'s document.').toBe(0);
 		expect(await island(page).locator('input').count()).toBe(0);
 		await expect(island(page).locator('button.AcceptUI')).toBeHidden();
@@ -464,7 +478,7 @@ test.describe('The Authorize.Net form in the checkout, as a guest', () => {
 		await awaitError(page, 'declined');
 		await expect(island(page).locator('.seocart-notice.is-error')).not.toBeEmpty();
 		expect((await hostEvents(page)).filter((event) => event.type === 'stale').map((event) => event.detail.reason)).toEqual(['declined']);
-		expect(await placedOrders(page)).toEqual([]);
+		expect((await placedOrders(page)).length, 'Nothing is handed over.').toBe(0);
 		expect((await readCart(page.request)).lines.length, 'The cart is open again, with its line.').toBe(1);
 
 		await writeCheckout(page.request, BILLING.postcode);
@@ -476,7 +490,7 @@ test.describe('The Authorize.Net form in the checkout, as a guest', () => {
 
 		await expectApproved(page, placed);
 		expect(placementsOf(ledger).length, 'Two placements.').toBe(2);
-		expect(approved.key, 'The second attempt has a key of its own.').not.toBe(declined.key);
+		expect(approved.key !== declined.key, 'The second attempt has a key of its own.').toBe(true);
 		expect(approved.nonce === declined.nonce, 'The form answered a new nonce.').toBe(false);
 		await expectContractKept(page, ledger, [placed.orderKey]);
 	});
@@ -494,7 +508,7 @@ test.describe('The Authorize.Net form in the checkout, as a guest', () => {
 		expect(closed.detail).toBe('form_closed');
 		await expect(island(page).locator('.seocart-notice.is-error')).toHaveText('The card form was closed before the card was sent. Place the order again to enter your card.');
 		await expect(page.locator('#seocart-place')).toBeFocused();
-		expect(placementsOf(ledger), 'Nothing is placed.').toEqual([]);
+		expect(placementsOf(ledger).length, 'Nothing is placed.').toBe(0);
 
 		await placeOrder(page);
 		await waitForForm(page);
@@ -563,7 +577,7 @@ test.describe('The Authorize.Net form in the checkout, as a guest', () => {
 
 		await page.evaluate((value) => window.seocartAuthorizeNetResponse({ opaqueData: { dataDescriptor: 'COMMON.ACCEPT.INAPP.PAYMENT', dataValue: value }, messages: { resultCode: 'Ok', message: [] } }), stray);
 		await page.waitForTimeout(500);
-		expect(placementsOf(ledger), 'Nothing is placed by an answer no one asked for.').toEqual([]);
+		expect(placementsOf(ledger).length, 'Nothing is placed by an answer no one asked for.').toBe(0);
 
 		await payByCard(page);
 

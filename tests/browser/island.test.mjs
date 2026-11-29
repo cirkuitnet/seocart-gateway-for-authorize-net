@@ -4,10 +4,11 @@
 // an unmount; where the form's answer goes; what the shopper is shown; and what it never does.
 //
 // The stand-in AcceptUI.js behaves as the real one was measured to: as it runs it binds the first button of the class
-// `AcceptUI` in the page (or, when the page is not yet complete, once it is), reading the button's attributes then, and
-// adds its container (holding the form's frame) and its backdrop to the body; a click on the bound button shows both
-// (the class `show`); an answer calls the global function the button named, then the container and the backdrop are
-// replaced by new, unshown ones; closing the form replaces them without a call.
+// `AcceptUI` in the page (or, when the page is not yet complete, once it is, from the document's onreadystatechange,
+// which it assigns), reading the button's attributes then, and adds its container (holding the form's frame) and its
+// backdrop to the body; a click on the bound button shows both (the class `show`); an answer calls the global function
+// the button named, then the container and the backdrop are replaced by new, unshown ones; closing the form replaces
+// them without a call.
 //
 // Planted violations, each shown red and removed:
 // - an <input> created by the island: the elements test fails;
@@ -21,7 +22,8 @@
 // - a closed form resolving, or never settling: the closed-form test fails;
 // - Authorize.Net's message shown: the refused test and the showError test fail;
 // - no words for a form that opened no form (accept_failed) or answered no card (not_a_card): the could-not-be-used
-//   test and the showError test fail.
+//   test and the showError test fail;
+// - the watch on the page left connected once a confirmation settles: the settling test fails.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -233,7 +235,23 @@ function load({ accept = 'auto', readyState = 'complete', wp = null, predefined 
 		},
 	};
 
-	// The page completes: AcceptUI's listener, registered as it ran, before the island's.
+	// The document's onreadystatechange, kept as a browser keeps an event handler property: set the first time, its
+	// listener takes its place after those added before it; set again, only the function it calls changes.
+	let onReadyStateChange = null;
+
+	Object.defineProperty(page.document, 'onreadystatechange', {
+		get: () => onReadyStateChange,
+		set(handler) {
+			if (onReadyStateChange === null) {
+				documentListeners.push({ type: 'readystatechange', listener: (event) => onReadyStateChange?.(event) });
+			}
+
+			onReadyStateChange = handler;
+		},
+	});
+
+	// The page completes: its readystatechange listeners, in the order they were added, so AcceptUI's handler, set as it
+	// ran, before the island's listener, added at the script's load.
 	page.complete = () => {
 		page.document.readyState = 'complete';
 
@@ -291,7 +309,7 @@ function load({ accept = 'auto', readyState = 'complete', wp = null, predefined 
 		if (page.document.readyState === 'complete') {
 			bind();
 		} else {
-			page.document.addEventListener('readystatechange', () => page.document.readyState === 'complete' && bind());
+			page.document.onreadystatechange = () => page.document.readyState === 'complete' && bind();
 		}
 	};
 
@@ -338,10 +356,12 @@ function load({ accept = 'auto', readyState = 'complete', wp = null, predefined 
 	fake.backdropShown = () => byId('AcceptUIBackground')?.className === 'show';
 	fake.containers = () => all(documentElement).filter((node) => node.id === 'AcceptUIContainer').length;
 
+	// A stand-in MutationObserver: what it watches, whether it still does, and how many times it was disconnected.
 	class MutationObserver {
 		constructor(callback) {
 			this.callback = callback;
 			this.active = false;
+			this.disconnects = 0;
 			page.observers.push(this);
 		}
 
@@ -353,6 +373,7 @@ function load({ accept = 'auto', readyState = 'complete', wp = null, predefined 
 
 		disconnect() {
 			this.active = false;
+			this.disconnects++;
 		}
 	}
 
@@ -797,7 +818,7 @@ test('an answer with nothing pending is dropped, never kept for the next confirm
 	assert.deepEqual(second.value, { payment_data: { payment_token: `accept:${OTHER_NONCE}` } });
 });
 
-test('an answer for an earlier mount is never delivered to a later one', async () => {
+test('an answer for an earlier mount that comes before a later confirm() is never delivered to the later one', async () => {
 	const page = load();
 	const earlier = await page.island.mount(page.element(), context());
 	const abandoned = track(earlier.confirm({ billing: null }));
@@ -817,6 +838,63 @@ test('an answer for an earlier mount is never delivered to a later one', async (
 	page.fake.answer(answer({ opaqueData: { dataDescriptor: DESCRIPTOR, dataValue: OTHER_NONCE } }));
 	await settle();
 	assert.deepEqual(confirming.value, { payment_data: { payment_token: `accept:${OTHER_NONCE}` } });
+});
+
+// A known limit, held as it is today. When the host mounts the island again while a confirmation is open (SEOCart's
+// host does so on a new amount, as it does not hold a new cart back while an island confirms), the earlier mount's form
+// is hidden, not closed: what the shopper typed stays in it, and a card already sent from it is still answered.
+// AcceptUI keeps one form for the page, so the later mount's confirm() shows the shopper that same frame, and an answer
+// that comes after it opened cannot be told from one it asked for: it resolves the later confirmation, which pays at
+// the amount then shown, for the same shopper and the same card. So it stays until the host stops mounting the island
+// again during a confirmation.
+test('an earlier mount\'s answer that comes after a later confirm() opened the same form resolves the later one, a known limit', async () => {
+	const page = load();
+	const earlier = await page.island.mount(page.element(), context());
+	const abandoned = track(earlier.confirm({ billing: null }));
+	const form = page.document.getElementById('AcceptUIContainer');
+
+	// The shopper has sent the card; before Authorize.Net answers, the host mounts the island again for a new amount.
+	earlier.unmount();
+	assert.equal(page.fake.shown(), false, 'The form is hidden.');
+
+	const later = await page.island.mount(page.element(), context({ amountMinor: 2999 }));
+	const confirming = track(later.confirm({ billing: null }));
+
+	assert.equal(page.fake.shown(), true, 'The later confirm() shows the form again.');
+	assert.equal(page.document.getElementById('AcceptUIContainer'), form, 'The same form, with what was typed in it.');
+	page.fake.answer();
+	await settle();
+	assert.equal(abandoned.error.code, 'unmounted');
+	assert.deepEqual(confirming.value, { payment_data: { payment_token: `accept:${NONCE}` } }, 'The earlier card\'s answer resolves the later confirmation.');
+	assert.equal(page.fake.calls, 1, 'One answer, for the one submission.');
+});
+
+test('every way a confirmation settles disconnects its watch on the page', async () => {
+	const watches = (page) => page.observers.map(({ active, disconnects }) => [active, disconnects]);
+	const ways = [
+		['answered', ({ fake }) => fake.answer()],
+		['no card', ({ fake }) => fake.answer(answer({ opaqueData: undefined }))],
+		['refused', ({ fake }) => fake.answer(answer({ opaqueData: undefined, messages: { resultCode: 'Error', message: [] } }))],
+		['closed', ({ fake }) => fake.close()],
+		['unmounted', ({ handle }) => handle.unmount()],
+	];
+
+	for (const [way, end] of ways) {
+		const page = await mounted();
+		const confirming = track(page.handle.confirm({ billing: null }));
+
+		assert.deepEqual(watches(page), [[true, 0]], `${way}: one watch while the form is open.`);
+		end(page);
+		await settle();
+		assert.notEqual(confirming.state, 'pending', way);
+		assert.deepEqual(watches(page), [[false, 1]], `${way}: the watch disconnected.`);
+	}
+
+	const failed = await mounted();
+
+	failed.document.getElementById('AcceptUIContainer').remove();
+	await assert.rejects(failed.handle.confirm({ billing: null }), { code: 'accept_failed' });
+	assert.deepEqual(watches(failed), [[false, 1]], 'A click that opens no form: the watch disconnected.');
 });
 
 test('an answer called twice for one submission, as a second binding would, settles once', async () => {

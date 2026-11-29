@@ -24,11 +24,12 @@ use SEOCart\GatewayForAuthorizeNet\Tests\Support\GatewayTestCase;
  * The island script, assets/island.js, says in the browser whether Authorize.Net takes a payment, as the gateway's
  * isAvailable() says it on the server; the two cannot share a declaration across languages, so this test reads the
  * script's currencies, bounds and setting names and holds them to the PHP constants, and its token's prefix and
- * descriptor to the grammar the gateway reads. It also holds the script to what it may do: register with the one
- * statement SEOCart documents, for the contract version SEOCart implements, taking no step itself; name no address but
- * Authorize.Net's form script in each mode, as the readme discloses it; send no request of its own, keep nothing in the
- * browser, write nothing to the console, never create a card field or reach into Authorize.Net's frame, never append
- * a postcode to the token, and never name a setting the gateway declares secret.
+ * descriptor, and its nonce's pattern and fewest characters, to the grammar the gateway reads. It also holds the
+ * script to what it may do: register with the one statement SEOCart documents, for the contract version SEOCart
+ * implements, taking no step itself; name no address but Authorize.Net's form script in each mode, as the readme
+ * discloses it; send no request of its own, keep nothing in the browser, write nothing to the console, never create a
+ * card field or reach into Authorize.Net's frame, never append a postcode to the token, and never name a setting the
+ * gateway declares secret.
  *
  * The script's constants are literals of plain names, strings and numbers, each on its one line, read as JSON once its
  * names are quoted: a literal that cannot be read so fails the test.
@@ -36,7 +37,8 @@ use SEOCart\GatewayForAuthorizeNet\Tests\Support\GatewayTestCase;
  * Planted violations, each shown red and removed: an `<input>` created by the script; the nonce written to
  * sessionStorage; a console line; a fetch() to the store's cart lines from mount(); Accept.js loaded from
  * https://js.authorize.net/v1/Accept.js; `ctx.settings.transaction_key` read; `;zip=46282` appended to the token;
- * `GBP` added to the script's currencies.
+ * `GBP` added to the script's currencies; the script's nonce pattern, or its fewest characters, changed; the gateway's
+ * PaymentTokens::TOKEN, or its VALUE_LENGTH, changed without the script.
  *
  * @since 0.2.0
  */
@@ -124,6 +126,26 @@ final class IslandTest extends GatewayTestCase {
 		$this->assertSame( AuthorizeNetCodes::ACCEPT_DESCRIPTOR, self::constant( 'DESCRIPTOR' ) );
 		$this->assertSame( 'seocartAuthorizeNetResponse', self::constant( 'HANDLER' ) );
 		$this->assertSame( 30000, self::constant( 'READY_MS' ) );
+	}
+
+	/**
+	 * Tests that the nonce the script takes is the one the gateway reads: the script's value pattern is the value's group
+	 * of PaymentTokens::TOKEN, and its fewest characters the first of PaymentTokens::VALUE_LENGTH. Both are the gateway's
+	 * own, private, so they are read through reflection.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_the_nonce_is_the_gateways_grammar(): void {
+		$tokens = new \ReflectionClass( PaymentTokens::class );
+		$token  = $tokens->getConstant( 'TOKEN' );
+		$length = $tokens->getConstant( 'VALUE_LENGTH' );
+
+		$this->assertIsString( $token );
+		$this->assertIsArray( $length );
+		$this->assertSame( 1, preg_match( '#^/\^' . preg_quote( PaymentTokens::PREFIX, '#' ) . '\(([^()]+)\)#', $token, $value ), 'The gateway\'s token is its prefix, then its value in a group of its own.' );
+		$this->assertSame( 1, preg_match( '#^\t*const VALUE = /(.+)/;$#m', self::code(), $script ), 'The script declares its value pattern on one line.' );
+		$this->assertSame( '^' . $value[1] . '$', $script[1], 'The script\'s value pattern is the gateway\'s.' );
+		$this->assertSame( $length[0], self::constant( 'VALUE_MINIMUM' ), 'The script\'s fewest characters are the gateway\'s.' );
 	}
 
 	/**

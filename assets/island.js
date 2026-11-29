@@ -48,9 +48,11 @@
 	const CONTAINER = 'AcceptUIContainer';
 	const BACKDROP = 'AcceptUIBackground';
 
-	// A nonce the store's grammar takes: base64 of 32 to 1000 characters. One that holds a run of thirteen digits is
-	// refused too, so nothing like a card number is ever sent.
-	const VALUE = /^[A-Za-z0-9+/]{30,1000}={0,2}$/;
+	// A nonce the store's grammar takes: base64 text, its pattern that of the value in PaymentTokens::TOKEN, its fewest
+	// characters the first of PaymentTokens::VALUE_LENGTH (tests/Unit/IslandTest.php holds both to them). One that
+	// holds a run of thirteen digits is refused too, so nothing like a card number is ever sent.
+	const VALUE = /^[A-Za-z0-9+\/]{30,1000}={0,2}$/;
+	const VALUE_MINIMUM = 32;
 
 	// The words the shopper reads, translated through WordPress's wp.i18n when the page has it.
 	const i18n = window.wp && window.wp.i18n;
@@ -285,7 +287,7 @@
 				const take = ( answer ) => {
 					const { result, descriptor, value } = read( answer );
 
-					if ( 'Ok' === result && DESCRIPTOR === descriptor && 'string' === typeof value && VALUE.test( value ) && value.length >= 32 && ! /\d{13}/.test( value ) ) {
+					if ( 'Ok' === result && DESCRIPTOR === descriptor && 'string' === typeof value && VALUE.test( value ) && value.length >= VALUE_MINIMUM && ! /\d{13}/.test( value ) ) {
 						mine.end( null, { payment_data: { payment_token: PREFIX + value } } );
 					} else {
 						mine.end( 'Error' === result ? islandError( 'accept_refused', WORDS.accept_refused ) : islandError( 'not_a_card' ) );

@@ -1,16 +1,18 @@
 {
 	"name": "seocart-gateway-for-authorize-net-browser",
 	"private": true,
-	"description": "Turns Authorize.Net's published test card into a one-time payment token with Accept.js in a browser, for the conformance suite's recording and the Authorize.Net sandbox workflow's live tests.",
+	"description": "The browser side of the Authorize.Net adapter's tests: the checkout's Authorize.Net form's own tests, the form in a browser against Authorize.Net's sandbox, and Authorize.Net's published test card turned into a one-time payment token with Accept.js for the conformance suite's recording and the live tests.",
 	"license": "GPL-3.0-or-later",
 	"type": "module",
 	"engines": {
 		"node": ">=24"
 	},
 	"scripts": {
-		"test": "node --test"
+		"test": "node --test",
+		"test:checkout": "playwright test --config playwright.config.mjs"
 	},
 	"dependencies": {
+		"@playwright/test": "1.63.0",
 		"playwright": "1.63.0"
 	}
 }

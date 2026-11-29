@@ -17,6 +17,7 @@ use SEOCart\GatewayForAuthorizeNet\AuthorizeNetCodes;
 use SEOCart\GatewayForAuthorizeNet\Gateway;
 use SEOCart\GatewayForAuthorizeNet\Island;
 use SEOCart\GatewayForAuthorizeNet\PaymentTokens;
+use SEOCart\GatewayForAuthorizeNet\Tests\Integration\AuthorizeNetSuiteDeclarations;
 use SEOCart\GatewayForAuthorizeNet\Tests\Support\GatewayTestCase;
 
 /**
@@ -226,5 +227,18 @@ final class IslandTest extends GatewayTestCase {
 		foreach ( $secrets as $name ) {
 			$this->assertStringNotContainsString( $name, self::script(), "The script names the secret setting {$name}." );
 		}
+	}
+
+	/**
+	 * Tests that the browser spec declines by the postcode the conformance suite declines by.
+	 *
+	 * @since 0.2.0
+	 */
+	public function test_the_specs_decline_postcode_is_the_suites(): void {
+		$spec = (string) file_get_contents( dirname( __DIR__ ) . '/browser/specs/checkout.spec.mjs' );
+
+		$this->assertSame( 1, preg_match( "/^const DECLINE_POSTCODE = '(\d{5})';$/m", $spec, $match ), 'The spec declares its decline postcode on one line.' );
+		// A trait's constant is read through reflection: PHP refuses to read it from the trait's name.
+		$this->assertSame( ( new \ReflectionClass( AuthorizeNetSuiteDeclarations::class ) )->getConstant( 'DECLINE_POSTCODE' ), $match[1] );
 	}
 }

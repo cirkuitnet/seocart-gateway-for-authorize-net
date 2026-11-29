@@ -243,13 +243,17 @@ final class RunTransactions {
 	 * the conformance job (NOT_SWEPT): the payments part's payments (LIVE), and the payments the
 	 * settled-refunds part leaves to settle for the next run and their refunds (PLANTED).
 	 *
-	 * Not told apart: the one payment the webhooks part places through SEOCart's checkout, whose
-	 * order number is SEOCart's own, of the conformance scenarios' shape (`000001`). A sweep in a run
-	 * of all the parts can void it while the webhooks job reads its notification, and that job
-	 * cannot wait for the conformance job, as SEOCart's live workflow gives every part's job the one
-	 * condition by which it runs when chosen alone. That job runs nothing until the repository holds
-	 * the account's Signature Key. The payments part's own placement is declined, and Authorize.Net
-	 * lists no declined transaction among the unsettled.
+	 * Not told apart: the one payment the webhooks part places through SEOCart's checkout, and the
+	 * payments the checkout part's browser tests place on the site they install, whose order numbers
+	 * are SEOCart's own, of the conformance scenarios' shape (`000001`). A sweep in a run of all the
+	 * parts can void the webhooks part's payment while its job reads its notification, and the
+	 * checkout part's authorizations once placed; neither job can wait for the conformance job, as
+	 * SEOCart's live workflow gives every part's job the one condition by which it runs when chosen
+	 * alone. The webhooks job runs nothing until the repository holds the account's Signature Key.
+	 * The checkout part judges the store's answers at placement and reads nothing at Authorize.Net,
+	 * the store learns nothing of such a void, and its own clean-up voids only what is still
+	 * unsettled: every authorization it made ends voided by one job or the other. The payments part's
+	 * own placement is declined, and Authorize.Net lists no declined transaction among the unsettled.
 	 *
 	 * @since 0.2.0
 	 *

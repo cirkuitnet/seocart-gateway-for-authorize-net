@@ -43,6 +43,7 @@ return new class() extends LiveDeclaration {
 			'payments'         => 'payments',
 			'settled-refunds'  => 'settled-refunds',
 			'webhooks'         => 'webhooks',
+			'checkout'         => 'checkout',
 		);
 	}
 
@@ -90,6 +91,10 @@ return new class() extends LiveDeclaration {
 			'Two captured payments left to settle for the next run' => 'settled-refunds',
 			'The account\'s webhook listens to the events the gateway reads' => 'webhooks',
 			'The run\'s notification read by the gateway as the payment it is about' => 'webhooks',
+			'The checkout\'s card form in a browser: Authorize.Net\'s script loaded only once the method is shown, and the test card approved, the order processing and its payment authorized' => 'checkout',
+			'The checkout\'s card form declined by its billing postcode, the cart open again, and a second attempt approved under a new nonce' => 'checkout',
+			'The checkout\'s card form closed sends nothing, two presses place once, a new amount mounts it again, and a phone\'s width is approved' => 'checkout',
+			'No card digit or nonce outside its placement\'s body, and only the host\'s writes to the store' => 'checkout',
 		);
 	}
 

@@ -63,6 +63,7 @@
 		button: __( 'Pay', 'seocart-gateway-for-authorize-net' ),
 		form_closed: __( 'The card form was closed before the card was sent. Place the order again to enter your card.', 'seocart-gateway-for-authorize-net' ),
 		accept_refused: __( 'Authorize.Net could not take this card. Check it and place the order again.', 'seocart-gateway-for-authorize-net' ),
+		form_failed: __( 'Authorize.Net\'s card form could not be used. Reload the page and place the order again.', 'seocart-gateway-for-authorize-net' ),
 		declined: __( 'The payment was declined.', 'seocart-gateway-for-authorize-net' ),
 	};
 
@@ -334,7 +335,8 @@
 			},
 
 			/**
-			 * Shows a decline, by the store's message or the island's, or the island's own refusal; never a word of
+			 * Shows a decline, by the store's message or the island's, or the island's words for its own refusals: the form
+			 * closed, the card refused, and the form that could not be opened or answered no card. Never a word of
 			 * Authorize.Net's.
 			 *
 			 * @param {Object} given The error: code, detail, message.
@@ -352,6 +354,8 @@
 					show( message || WORDS.declined );
 				} else if ( 'form_closed' === detail || 'accept_refused' === detail ) {
 					show( WORDS[ detail ] );
+				} else if ( 'accept_failed' === detail || 'not_a_card' === detail ) {
+					show( WORDS.form_failed );
 				}
 			},
 

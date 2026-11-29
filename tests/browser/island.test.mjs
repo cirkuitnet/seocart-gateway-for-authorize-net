@@ -19,7 +19,9 @@
 // - an answer for an earlier mount delivered to a later one: the earlier-mount test fails;
 // - the answer's other members put in payment_data: the other-members test fails;
 // - a closed form resolving, or never settling: the closed-form test fails;
-// - Authorize.Net's message shown: the refused test and the showError test fail.
+// - Authorize.Net's message shown: the refused test and the showError test fail;
+// - no words for a form that opened no form (accept_failed) or answered no card (not_a_card): the could-not-be-used
+//   test and the showError test fail.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -47,6 +49,7 @@ const WORDS = {
 	note: 'You type your card into Authorize.Net\'s secure form, which opens when you place the order.',
 	form_closed: 'The card form was closed before the card was sent. Place the order again to enter your card.',
 	accept_refused: 'Authorize.Net could not take this card. Check it and place the order again.',
+	form_failed: 'Authorize.Net\'s card form could not be used. Reload the page and place the order again.',
 	declined: 'The payment was declined.',
 };
 
@@ -873,10 +876,37 @@ test('showError() shows a decline by the store\'s message or the island\'s, and 
 		assert.deepEqual(notices(el).map(text), [WORDS[detail]], detail);
 	}
 
-	handle.showError({ code: 'island_refused', detail: 'not_a_card', message: '' });
+	for (const detail of ['accept_failed', 'not_a_card']) {
+		handle.showError({ code: 'island_refused', detail, message: '' });
+		assert.deepEqual(notices(el).map(text), [WORDS.form_failed], detail);
+	}
+
 	handle.showError({ code: 'island_refused', detail: 'x', message: 'E_WC_05 Please provide valid credit card number.' });
 	handle.showError({ code: 'stale', message: 'not mounted' });
-	assert.deepEqual(notices(el).map(text), [WORDS.accept_refused], 'Another text is never shown.');
+	assert.deepEqual(notices(el).map(text), [WORDS.form_failed], 'Another text is never shown.');
+});
+
+test('a form that could not be used, opening no form or answering no card, is shown in the island\'s words, never Authorize.Net\'s', async () => {
+	const opened = await mounted();
+
+	opened.document.getElementById('AcceptUIContainer').remove();
+
+	const failed = await opened.handle.confirm({ billing: null }).catch((thrown) => thrown);
+	const answered = await mounted();
+	const confirming = answered.handle.confirm({ billing: null });
+
+	answered.fake.answer(answer({ opaqueData: { dataDescriptor: 'COMMON.VCO.ONLINE.PAYMENT', dataValue: NONCE } }));
+
+	const notCard = await confirming.catch((thrown) => thrown);
+
+	assert.deepEqual([failed.code, notCard.code], ['accept_failed', 'not_a_card']);
+
+	for (const [{ el, handle }, error] of [[opened, failed], [answered, notCard]]) {
+		// As the host hands an island's refusal back.
+		handle.showError({ code: 'island_refused', detail: error.code, message: error.message });
+		assert.deepEqual(notices(el).map(text), [WORDS.form_failed], error.code);
+		assert.equal(notices(el)[0].attributes.role, 'alert');
+	}
 });
 
 test('the next confirm() clears the notice', async () => {
